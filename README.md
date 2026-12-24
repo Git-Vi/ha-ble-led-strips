@@ -1,0 +1,159 @@
+# BLE LED Strips
+
+One Home Assistant custom integration for several families of Bluetooth LE LED strip
+controllers. A strip is identified by its BLE address; the protocol driver is picked
+from the advertisement, so you do not need a separate integration per brand.
+
+## Supported controllers
+
+| Protocol | Controllers | How it is recognised | Driver origin |
+|---|---|---|---|
+| `mergbw` | MeRGBW / TG201A family: RGB line and strip, letters, ceiling lights, bulbs (device types 1-8) | BLE service UUID `0x3519` | protocol code from [`rexxars/ha-mergbw`](https://github.com/rexxars/ha-mergbw) v1.0.1, patched |
+| `elkbledom` | ELK-BLEDOM family: `ELK-*`, `MELK-*`, `LEDBLE*`, `LED-*`, `JACKYLED*`, `XROCKER*`, `DMRRBA*`, `XSL-*` (27 models in the bundled database) | local name starting with a known model name | protocol code, model database and effects from [`dave-code-ruiz/elkbledom`](https://github.com/dave-code-ruiz/elkbledom) 1.6.9, adapted |
+
+New families are added as another driver subpackage, not as another integration.
+
+## What you get
+
+- **Config flow** - Bluetooth auto-discovery with protocol detection, a picker for
+  already discovered strips, and a manual path (address + protocol + model for
+  ELK-BLEDOM).
+- **One `light` entity per strip** - with the colour modes, effects and attributes the
+  protocol actually supports.
+- **Extra entities for ELK-BLEDOM** - effect speed, microphone settings and motor
+  (gobo) controls, exposed as `number`, `select` and `switch` entities.
+- **Services** - `ble_led_strips.set_random_color`, `ble_led_strips.set_rgb_color`,
+  and `ble_led_strips.send_raw` (ELK-BLEDOM raw command bytes, for protocol features
+  the integration does not model yet).
+- **Options** - per-entry settings: MeRGBW: `restore_off_after_reset`;
+  ELK-BLEDOM: `reset`, `delay` (disconnect delay), `model` and `effects_class`.
+- **Diagnostics** - state of the runtime instance, with the MAC address masked.
+- **No cloud, no telemetry** - talk to the strip over the local Bluetooth adapter or a
+  Bluetooth proxy (ESPHome, etc.).
+
+## Installation
+
+Requires [Home Assistant Bluetooth](https://www.home-assistant.io/integrations/bluetooth/)
+with at least one adapter or Bluetooth proxy in range.
+
+### Marketplace (Home Assistant 2026.11+)
+
+1. **Settings → Marketplace → Add from link**
+2. Enter `Git-Vi/ha-ble-led-strips`
+3. Install **BLE LED Strips** and restart Home Assistant when asked.
+
+### HACS
+
+1. HACS → **Custom repositories → Add repository**
+2. Repository: `https://github.com/Git-Vi/ha-ble-led-strips`, type **Integration**
+3. Install **BLE LED Strips** and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/ble_led_strips` into your `/config/custom_components/` folder
+and restart Home Assistant.
+
+## Configuration
+
+- **Discovered automatically**: when a supported strip advertises, HA shows it in
+  **Settings → Devices & services → Discovered**. Confirm the card to add it.
+- **Add entry**: *Add integration → BLE LED Strips* lists discovered strips; pick
+  **Manually enter a Bluetooth address** if the strip is not currently advertising.
+  For ELK-BLEDOM choose the controller model (it decides the command set).
+
+After setup open the entry's **Configure** to change options.
+
+### Options
+
+| Protocol | Option | Meaning |
+|---|---|---|
+| MeRGBW | `restore_off_after_reset` | If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller into its power-on default), send OFF immediately. |
+| ELK-BLEDOM | `reset` | Reset colour to white when the strip is turned on (helps with infrared remotes). |
+| ELK-BLEDOM | `delay` | Seconds the BLE connection stays open after the last command; `0` keeps it connected. |
+| ELK-BLEDOM | `model` | Controller model override. |
+| ELK-BLEDOM | `effects_class` | Effect set used for the `effect_list` values. |
+
+### Services
+
+```yaml
+service: ble_led_strips.set_rgb_color
+target:
+  entity_id: light.led_strip
+data:
+  r: 255
+  g: 64
+  b: 0
+  brightness: 200
+```
+
+```yaml
+service: ble_led_strips.send_raw   # ELK-BLEDOM only
+target:
+  entity_id: light.led_strip
+data:
+  commands:
+    - "7e 00 04 f0 00 01 ff 00 ef"
+  delay_ms: 80
+```
+
+## Behaviour notes
+
+- **MeRGBW**: after a BLE disconnect (or an advertisement while disconnected) the
+  integration reconnects with a 2.5 s debounce and backoff `2.5/5/10/30/60 s`, then
+  sends `SYNC_STATUS` and writes the real power state to Home Assistant. A controller
+  that rebooted into ON becomes visible (and with `restore_off_after_reset` is turned
+  back off) instead of staying invisible behind a stale `off`.
+- **ELK-BLEDOM**: the protocol family has no reliable state-read command (a known
+  limitation of the vendor protocol), so its state is optimistic and restored across
+  restarts. If the controller resets to its power-on default while HA is idle, HA
+  keeps its last known state until the next command. Closing this gap is a roadmap
+  item.
+- Both protocols refresh the `BLEDevice` reference from new advertisements so
+  reconnects survive address rotation and advertisement cache expiry.
+
+## Migrating from `mergbw` / `elkbledom` by `rexxars` / `dave-code-ruiz`
+
+1. Delete the old config entries (or uninstall the old integrations) so only one
+   integration talks to the strip.
+2. Add the strip through **BLE LED Strips** (discovery or manual: address, protocol,
+   and model for ELK-BLEDOM).
+3. Entity IDs are created from the device name; check automations/dashboards that
+   referenced the old entities and point them at the new ones.
+
+## Repository layout
+
+```
+custom_components/ble_led_strips/
+  __init__.py          entry setup, Bluetooth callback, services
+  config_flow.py       discovery, manual setup, options flow
+  const.py             shared keys and protocol ids
+  diagnostics.py       config entry diagnostics
+  light.py             light platform dispatcher
+  number.py / select.py / switch.py   ELK-BLEDOM extra entities
+  mergbw/              subpackage: const, discovery, protocol, light (MeRGBW driver)
+  elkbledom/           subpackage: const, model, elkbledom (driver), light, number, select,
+                       switch, models.json, definitions.json
+  brand/               icon.png (256) and icon@2x.png (512)
+  translations/        en.json, ru.json
+tests/                 pytest suite (82 tests)
+.github/workflows/     hassfest + HACS validation + pytest
+```
+
+## Development
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/pytest -q
+```
+
+The test suite runs against `pytest-homeassistant-custom-component`.
+
+## Credits and license
+
+MIT - see [LICENSE](LICENSE). The MeRGBW protocol driver derives from
+[`rexxars/ha-mergbw`](https://github.com/rexxars/ha-mergbw) (MIT, Espen Hovlandsdal);
+the ELK-BLEDOM driver, model database and effects definitions derive from
+[`dave-code-ruiz/elkbledom`](https://github.com/dave-code-ruiz/elkbledom) (MIT).
+Both were adapted into one integration with shared discovery, config and options
+flows, plus the fixes and additions listed in [CHANGELOG.md](CHANGELOG.md).
