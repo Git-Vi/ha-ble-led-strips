@@ -1,0 +1,41 @@
+# Changelog
+
+## 1.0.0 (2026-12-24)
+
+Initial public release: one integration, two protocol families.
+
+### Added
+- Unified integration `ble_led_strips` ("BLE LED Strips") with one config entry per
+  strip and a `protocol` key: `mergbw` or `elkbledom`.
+- Single config flow: Bluetooth discovery with protocol detection (MeRGBW service UUID
+  `0x3519`, ELK-BLEDOM model name), picker over discovered strips, manual setup by
+  address + protocol (+ model for ELK-BLEDOM).
+- Options flow: `restore_off_after_reset` for MeRGBW; `reset`, `delay`, `model`,
+  `effects_class` for ELK-BLEDOM.
+- Services `set_random_color`, `set_rgb_color` (both protocols) and `send_raw`
+  (ELK-BLEDOM).
+- Diagnostics for a config entry (runtime state, MAC address masked).
+- Brand icons, English and Russian translations, hassfest / HACS / pytest workflows.
+
+### Changed relative to the upstreams
+- MeRGBW driver (`rexxars/ha-mergbw` v1.0.1):
+  - reconnects after a BLE disconnect and after advertisements while disconnected,
+    with 2.5 s debounce and `2.5/5/10/30/60 s` backoff, then re-reads `SYNC_STATUS` and
+    writes the real hardware state to Home Assistant;
+  - restores the last known power state on start-up so a reconnect can detect a
+    controller reset;
+  - new `restore_off_after_reset` option: a reconnect that reports ON while HA last
+    knew OFF sends OFF and reports OFF.
+- ELK-BLEDOM driver (`dave-code-ruiz/elkbledom` 1.6.9):
+  - refreshes the `BLEDevice` reference on every advertisement;
+  - exposes `is_connected`;
+  - entity name falls back to the config entry title when no `name` is stored.
+- Shared plumbing: one `hass.data` map keyed by the unified domain, a single
+  Bluetooth callback per entry, reload on options change, close connection on
+  Home Assistant stop.
+
+### Known limitations
+- ELK-BLEDOM state is optimistic (the protocol family has no reliable state-read
+  command); a controller reset while idle is not noticed until the next command.
+- MeRGBW keeps the BLE session open after setup (no idle disconnect / periodic poll
+  yet).

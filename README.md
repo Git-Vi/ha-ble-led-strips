@@ -151,7 +151,7 @@ The test suite runs against `pytest-homeassistant-custom-component`.
 
 ## Credits and license
 
-MIT - see [LICENSE](LICENSE). The MeRGBW protocol driver derives from
+MIT - see [LICENSE](LICENSE); third-party attributions are listed in [NOTICE](NOTICE). The MeRGBW protocol driver derives from
 [`rexxars/ha-mergbw`](https://github.com/rexxars/ha-mergbw) (MIT, Espen Hovlandsdal);
 the ELK-BLEDOM driver, model database and effects definitions derive from
 [`dave-code-ruiz/elkbledom`](https://github.com/dave-code-ruiz/elkbledom) (MIT).

@@ -1,0 +1,112 @@
+set_random_color:
+  name: Set random color
+  description: Set a random RGB color on one or more LED strips.
+  fields:
+    entity_id:
+      name: Entity
+      description: The light entity to control.
+      required: true
+      example: "light.led_strip"
+      selector:
+        entity:
+          domain: light
+          integration: ble_led_strips
+    brightness:
+      name: Brightness
+      description: Brightness level (0-255).
+      required: false
+      default: 255
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: slider
+
+set_rgb_color:
+  name: Set RGB color
+  description: Set a specific RGB color on one or more LED strips.
+  fields:
+    entity_id:
+      name: Entity
+      description: The light entity to control.
+      required: true
+      example: "light.led_strip"
+      selector:
+        entity:
+          domain: light
+          integration: ble_led_strips
+    r:
+      name: Red
+      description: Red value (0-255).
+      required: true
+      example: 255
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: slider
+    g:
+      name: Green
+      description: Green value (0-255).
+      required: true
+      example: 128
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: slider
+    b:
+      name: Blue
+      description: Blue value (0-255).
+      required: true
+      example: 64
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: slider
+    brightness:
+      name: Brightness
+      description: Brightness level (0-255).
+      required: false
+      default: 255
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: slider
+
+send_raw:
+  name: Send raw command
+  description: >-
+    Write raw command bytes to an ELK-BLEDOM class controller, for features the
+    integration does not model yet (for example scenes or patterns captured from
+    the vendor app). Commands are sent as-is; an invalid command may leave the
+    controller in an unexpected state.
+  fields:
+    entity_id:
+      name: Entity
+      description: The ELK-BLEDOM light entity to send the commands to.
+      required: true
+      example: "light.kitchen_strip"
+      selector:
+        entity:
+          domain: light
+          integration: ble_led_strips
+    commands:
+      name: Commands
+      description: List of commands as hex strings, one BLE write each.
+      required: true
+      example: '["7e 07 31 04 07 ff ff 00 ef"]'
+      selector:
+        object:
+    delay_ms:
+      name: Delay between commands
+      description: Pause between consecutive commands, in milliseconds.
+      required: false
+      default: 80
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: ms

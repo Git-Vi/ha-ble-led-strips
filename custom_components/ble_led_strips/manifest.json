@@ -1,0 +1,46 @@
+{
+  "domain": "ble_led_strips",
+  "name": "BLE LED Strips",
+  "bluetooth": [
+    {
+      "service_uuid": "00003519-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "local_name": "ELK*"
+    },
+    {
+      "local_name": "XROCKER*"
+    },
+    {
+      "local_name": "MELK*"
+    },
+    {
+      "local_name": "LEDBLE*"
+    },
+    {
+      "local_name": "LED-*"
+    },
+    {
+      "local_name": "JACKYLED*"
+    },
+    {
+      "local_name": "DMRRBA*"
+    }
+  ],
+  "codeowners": [
+    "@Git-Vi"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/Git-Vi/ha-ble-led-strips",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Git-Vi/ha-ble-led-strips/issues",
+  "requirements": [
+    "bleak>=0.22.2",
+    "bleak-retry-connector>=3.5.0"
+  ],
+  "version": "1.0.0"
+}

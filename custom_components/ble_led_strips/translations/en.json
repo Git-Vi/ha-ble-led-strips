@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "bluetooth_confirm": {
+        "title": "Add {name}",
+        "description": "Found a {protocol} strip ({model}). Add it to Home Assistant?"
+      },
+      "user": {
+        "title": "Choose a BLE LED strip",
+        "description": "Select a discovered strip or enter its address manually.",
+        "data": {
+          "address": "Device"
+        }
+      },
+      "manual": {
+        "title": "Add a strip manually",
+        "description": "Enter the Bluetooth address of the strip. The address is shown in the vendor app or in the Bluetooth adapter log.",
+        "data": {
+          "address": "Bluetooth address",
+          "protocol": "Protocol",
+          "name": "Name"
+        }
+      },
+      "manual_model": {
+        "title": "Select the controller model",
+        "description": "Pick the controller model of {name}. The model decides which commands (colour, temperature, effects) the strip receives.",
+        "data": {
+          "model": "Model"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter a Bluetooth address like AA:BB:CC:DD:EE:FF"
+    },
+    "abort": {
+      "already_configured": "This strip is already configured.",
+      "not_supported": "This device is not a supported BLE LED strip.",
+      "unknown_device": "The selected device is no longer available. Close this dialog and start again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "BLE LED strip options",
+        "data": {
+          "reset": "Reset colour when the strip turns on",
+          "delay": "Disconnect delay in seconds (0 = stay connected)",
+          "model": "Controller model",
+          "effects_class": "Effect set",
+          "restore_off_after_reset": "Keep the strip OFF after a controller reset"
+        },
+        "data_description": {
+          "delay": "How long the BLE connection stays open after the last command. 0 keeps it connected until Home Assistant restarts.",
+          "restore_off_after_reset": "If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller), send OFF immediately."
+        }
+      }
+    }
+  }
+}
