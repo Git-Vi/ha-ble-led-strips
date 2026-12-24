@@ -1,5 +1,8 @@
 # BLE LED Strips
 
+[![Validate](https://github.com/Git-Vi/ha-ble-led-strips/actions/workflows/validate.yml/badge.svg)](https://github.com/Git-Vi/ha-ble-led-strips/actions/workflows/validate.yml)
+[![Tests](https://github.com/Git-Vi/ha-ble-led-strips/actions/workflows/tests.yml/badge.svg)](https://github.com/Git-Vi/ha-ble-led-strips/actions/workflows/tests.yml)
+
 One Home Assistant custom integration for several families of Bluetooth LE LED strip
 controllers. A strip is identified by its BLE address; the protocol driver is picked
 from the advertisement, so you do not need a separate integration per brand.
