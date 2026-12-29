@@ -244,12 +244,13 @@ class TestSceneSelect:
             await select.async_added_to_hass()
         assert mock_device.state.scene == 23
 
-    async def test_restore_triggers_reapply_when_option_on(
+    async def test_restore_does_not_reapply_on_startup(
         self, hass: HomeAssistant, mock_device, mock_entry
     ):
+        """restore_scene is driven by the light on a dropped link, not on startup."""
         mock_entry.options = {CONF_RESTORE_SCENE: True}
         light = MagicMock()
-        light.async_reapply_scene = AsyncMock()
+        light.async_ensure_connected = AsyncMock()
         hass.data.setdefault("ble_led_strips", {})["_mergbw_lights"] = {
             mock_entry.entry_id: light
         }
@@ -260,7 +261,7 @@ class TestSceneSelect:
             with patch.object(select, "async_get_last_state", return_value=last):
                 await select.async_added_to_hass()
             await hass.async_block_till_done()
-            light.async_reapply_scene.assert_awaited_once()
+            light.async_ensure_connected.assert_not_awaited()
         finally:
             hass.data["ble_led_strips"].pop("_mergbw_lights", None)
 
@@ -344,7 +345,7 @@ class TestRestoreSceneOnReconnect:
         light.async_write_ha_state = MagicMock()
         light._connected = True
         mock_device.is_connected = False
-        mock_device.state.power = False
+        mock_device.state.power = True  # Home Assistant last saw the strip ON
         mock_device.state.scene = 26
         mock_device.state.speed = 66
         self._wire(mock_device)
@@ -410,10 +411,10 @@ class TestRestoreSceneOnReconnect:
         mock_device.set_power.assert_awaited_once_with(False)
         mock_device.set_scene.assert_not_awaited()
 
-    async def test_reapply_scene_resyncs_when_already_connected(
+    async def test_scene_not_reapplied_on_plain_connect(
         self, hass: HomeAssistant, mock_device, mock_entry
     ):
-        """The select entity calls this right after restoring the option."""
+        """An ordinary (re)connect without a dropped link leaves the controller."""
         mock_entry.options = {CONF_RESTORE_SCENE: True}
         light = MeRGBWLight(mock_device, mock_entry)
         light.hass = hass
@@ -421,28 +422,35 @@ class TestRestoreSceneOnReconnect:
         mock_device.is_connected = False
         mock_device.state.power = True
         mock_device.state.scene = 23
-        mock_device.state.speed = 55
         self._wire(mock_device)
-        mock_device.set_scene = AsyncMock(return_value=True)
+        mock_device.sync_status = AsyncMock(return_value=True)
 
-        await light.async_reapply_scene()
+        assert await light._ensure_connected() is True
 
-        mock_device.sync_status.assert_awaited_once()
-        mock_device.set_scene.assert_awaited_once_with(23, 55)
+        mock_device.set_scene.assert_not_awaited()
 
-    async def test_reapply_scene_does_nothing_for_solid_color(
+    async def test_scene_not_reapplied_when_ha_knew_strip_off(
         self, hass: HomeAssistant, mock_device, mock_entry
     ):
+        """HA remembered OFF: a reset into ON is reported, not re-scened."""
         mock_entry.options = {CONF_RESTORE_SCENE: True}
         light = MeRGBWLight(mock_device, mock_entry)
         light.hass = hass
         light.async_write_ha_state = MagicMock()
+        light._connected = True
         mock_device.is_connected = False
+        mock_device.state.power = False  # HA last knew the strip as OFF
+        mock_device.state.scene = 26
+        self._wire(mock_device)
 
-        await light.async_reapply_scene()
+        light._handle_disconnect()
+        async_fire_time_changed(
+            hass, dt_util.utcnow() + timedelta(seconds=RECONNECT_DELAYS[0] + 0.5)
+        )
+        await hass.async_block_till_done()
 
-        mock_device.connect.assert_not_awaited()
         mock_device.set_scene.assert_not_awaited()
+        assert light.is_on is True
 
 
 class TestStateSignal:

@@ -317,7 +317,7 @@ class TestSegmentRestoreOnReconnect:
         light.async_write_ha_state = MagicMock()
         light._connected = True
         mock_device.is_connected = False
-        mock_device.state.power = False
+        mock_device.state.power = True  # Home Assistant last saw the strip ON
         mock_device.state.segment_colors = list(SEGMENT_PRESETS["Rainbow"])
         mock_device.state.segment_preset = "Rainbow"
         self._wire(mock_device)

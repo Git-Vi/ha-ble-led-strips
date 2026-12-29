@@ -21,16 +21,24 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
 )
 from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from custom_components.ble_led_strips.mergbw import light as mergbw_light
 from custom_components.ble_led_strips.mergbw.light import MeRGBWLight
 from custom_components.ble_led_strips.mergbw.protocol import DeviceState, MeRGBWDevice
 from custom_components.ble_led_strips.const import CONF_RESTORE_OFF_AFTER_RESET
 from custom_components.ble_led_strips.mergbw.const import DOMAIN, RECONNECT_DELAYS
 
 from .conftest import TEST_ADDRESS, TEST_NAME, TEST_DEVICE_TYPE, TEST_MODEL
+
+
+@pytest.fixture(autouse=True)
+def fast_turn_off_verify(monkeypatch):
+    """Skip the settle delay between OFF and the SYNC_STATUS check."""
+    monkeypatch.setattr(mergbw_light, "OFF_VERIFY_DELAY", 0.0)
 
 
 @pytest.fixture
@@ -249,15 +257,23 @@ class TestMeRGBWLightCommands:
         assert call_kwargs["rgb"] == (0, 255, 0)
 
     async def test_turn_off(self, mock_device, mock_entry):
-        """Test turn off."""
+        """Test turn off and its SYNC_STATUS verification."""
         light = MeRGBWLight(mock_device, mock_entry)
         light._connected = True
         mock_device.is_connected = True
         light.async_write_ha_state = MagicMock()
 
+        async def _turn_off() -> bool:
+            mock_device.state.power = False
+            return True
+
+        mock_device.turn_off = AsyncMock(side_effect=_turn_off)
+
         await light.async_turn_off()
 
-        mock_device.turn_off.assert_called_once()
+        mock_device.turn_off.assert_awaited_once()
+        mock_device.sync_status.assert_awaited_once()
+        assert light.is_on is False
 
     async def test_turn_on_connects_if_disconnected(self, mock_device, mock_entry):
         """Test that turn_on connects to device if not connected."""
@@ -272,17 +288,123 @@ class TestMeRGBWLightCommands:
         mock_device.turn_on.assert_called_once()
 
     async def test_turn_on_fails_if_cannot_connect(self, mock_device, mock_entry):
-        """Test that turn_on does nothing if connection fails."""
+        """Turn on raises cannot_connect when the strip cannot be reached."""
         light = MeRGBWLight(mock_device, mock_entry)
         light._connected = False
         mock_device.is_connected = False
         mock_device.connect = AsyncMock(return_value=False)
         light.async_write_ha_state = MagicMock()
 
-        await light.async_turn_on()
+        with pytest.raises(HomeAssistantError):
+            await light.async_turn_on()
 
         mock_device.connect.assert_called_once()
         mock_device.turn_on.assert_not_called()
+
+
+class TestMeRGBWLightTurnOffVerification:
+    """turn_off reads the real power state back and reports failures."""
+
+    async def test_turn_off_raises_when_not_connected(
+        self, hass: HomeAssistant, mock_device, mock_entry
+    ):
+        light = MeRGBWLight(mock_device, mock_entry)
+        light.hass = hass
+        light.async_write_ha_state = MagicMock()
+        mock_device.is_connected = False
+        mock_device.connect = AsyncMock(return_value=False)
+
+        with pytest.raises(HomeAssistantError):
+            await light.async_turn_off()
+
+        mock_device.turn_off.assert_not_awaited()
+        mock_device.sync_status.assert_not_awaited()
+
+    async def test_still_on_retries_by_leaving_scene(
+        self, hass: HomeAssistant, mock_device, mock_entry
+    ):
+        """A controller stuck in a scene ignores OFF until the scene is left."""
+        light = MeRGBWLight(mock_device, mock_entry)
+        light.hass = hass
+        light.async_write_ha_state = MagicMock()
+        light._connected = True
+        mock_device.is_connected = True
+        mock_device.state.power = True
+        mock_device.state.scene = 26
+        mock_device.state.red, mock_device.state.green, mock_device.state.blue = 10, 20, 30
+
+        calls = {"n": 0}
+
+        async def _turn_off() -> bool:
+            calls["n"] += 1
+            if calls["n"] == 2:  # second attempt works after the scene was left
+                mock_device.state.power = False
+            return True
+
+        mock_device.turn_off = AsyncMock(side_effect=_turn_off)
+
+        await light.async_turn_off()
+
+        mock_device.turn_off.assert_awaited()
+        assert mock_device.turn_off.await_count == 2
+        mock_device.set_color.assert_awaited_once_with(10, 20, 30)
+        assert mock_device.sync_status.await_count == 2
+        assert light.is_on is False
+
+    async def test_raises_after_all_attempts_and_keeps_on(
+        self, hass: HomeAssistant, mock_device, mock_entry
+    ):
+        light = MeRGBWLight(mock_device, mock_entry)
+        light.hass = hass
+        light.async_write_ha_state = MagicMock()
+        light._connected = True
+        mock_device.is_connected = True
+        mock_device.state.power = True
+        mock_device.state.scene = 26
+        mock_device.turn_off = AsyncMock(return_value=True)  # controller stays on
+
+        with pytest.raises(HomeAssistantError):
+            await light.async_turn_off()
+
+        assert mock_device.turn_off.await_count == mergbw_light.OFF_VERIFY_ATTEMPTS
+        assert mock_device.sync_status.await_count == mergbw_light.OFF_VERIFY_ATTEMPTS
+        # Attempts 2 and 3 try to leave the scene first.
+        assert mock_device.set_color.await_count == mergbw_light.OFF_VERIFY_ATTEMPTS - 1
+        assert light.is_on is True
+
+    async def test_sync_failure_reconnects_and_verifies(
+        self, hass: HomeAssistant, mock_device, mock_entry
+    ):
+        light = MeRGBWLight(mock_device, mock_entry)
+        light.hass = hass
+        light.async_write_ha_state = MagicMock()
+        light._connected = True
+        mock_device.is_connected = True
+        mock_device.state.power = True
+
+        async def _turn_off() -> bool:
+            mock_device.state.power = False
+            return True
+
+        async def _connect() -> bool:
+            mock_device.is_connected = True
+            return True
+
+        async def _disconnect() -> None:
+            mock_device.is_connected = False
+
+        mock_device.disconnect = AsyncMock(side_effect=_disconnect)
+        mock_device.turn_off = AsyncMock(side_effect=_turn_off)
+        mock_device.connect = AsyncMock(side_effect=_connect)
+        # 1: verify after OFF fails, 2: sync inside the reconnect, 3: verify after retry
+        mock_device.sync_status = AsyncMock(side_effect=[False, True, True])
+
+        await light.async_turn_off()
+
+        mock_device.disconnect.assert_awaited_once()
+        mock_device.connect.assert_awaited_once()
+        assert mock_device.sync_status.await_count == 3
+        assert light.is_on is False
 
 
 class TestMeRGBWLightReconnect:

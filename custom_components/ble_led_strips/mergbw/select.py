@@ -9,7 +9,6 @@ current RGB colour again, which makes the controller leave that mode.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from homeassistant.components.select import SelectEntity
@@ -24,7 +23,6 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from ..const import CONF_RESTORE_SCENE
 from .const import DOMAIN
 from .light import get_light, state_updated_signal
 from .protocol import MeRGBWDevice
@@ -32,10 +30,6 @@ from .scenes import OPTIONS, SCENE_NAMES, SCENES, SOLID_OPTION
 from .segments import SEGMENT_OPTIONS, SEGMENT_PRESETS
 
 _LOGGER = logging.getLogger(__name__)
-
-# How long to wait for the light entity to register itself during start-up.
-_LIGHT_LOOKUP_ATTEMPTS = 50
-_LIGHT_LOOKUP_DELAY = 0.2
 
 
 async def async_setup_entry(
@@ -113,26 +107,10 @@ class MeRGBWSceneSelect(RestoreEntity, SelectEntity):
             )
         )
 
-        # With restore_scene enabled the remembered scene is sent to the
-        # controller after a restart too, in case it was power cycled.
-        if (
-            self._device.state.scene is not None
-            and self._entry.options.get(CONF_RESTORE_SCENE, False)
-        ):
-            self.hass.async_create_task(self._async_reapply_restored_scene())
-
     @callback
     def _handle_state_updated(self) -> None:
         """Refresh the option shown in the UI."""
         self.async_write_ha_state()
-
-    async def _async_reapply_restored_scene(self) -> None:
-        """Apply the restored scene once the light entity exists."""
-        for _ in range(_LIGHT_LOOKUP_ATTEMPTS):
-            if (light := get_light(self.hass, self._entry.entry_id)) is not None:
-                await light.async_reapply_scene()
-                return
-            await asyncio.sleep(_LIGHT_LOOKUP_DELAY)
 
     async def async_select_option(self, option: str) -> None:
         """Apply the selected scene (or leave scene mode for a solid colour)."""
@@ -220,26 +198,10 @@ class MeRGBWSegmentSelect(RestoreEntity, SelectEntity):
             )
         )
 
-        # With restore_scene enabled the remembered pattern is sent to the
-        # controller after a restart too, in case it was power cycled.
-        if (
-            self._device.state.segment_colors is not None
-            and self._entry.options.get(CONF_RESTORE_SCENE, False)
-        ):
-            self.hass.async_create_task(self._async_reapply_restored_pattern())
-
     @callback
     def _handle_state_updated(self) -> None:
         """Refresh the option shown in the UI."""
         self.async_write_ha_state()
-
-    async def _async_reapply_restored_pattern(self) -> None:
-        """Apply the restored pattern once the light entity exists."""
-        for _ in range(_LIGHT_LOOKUP_ATTEMPTS):
-            if (light := get_light(self.hass, self._entry.entry_id)) is not None:
-                await light.async_reapply_scene()
-                return
-            await asyncio.sleep(_LIGHT_LOOKUP_DELAY)
 
     async def async_select_option(self, option: str) -> None:
         """Apply the selected pattern (or leave segment mode)."""

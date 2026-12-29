@@ -20,6 +20,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -32,6 +33,12 @@ from .protocol import MeRGBWDevice
 from .scenes import SCENE_NAMES
 
 _LOGGER = logging.getLogger(__name__)
+
+# turn_off is checked with SYNC_STATUS (writes are not acknowledged): how many
+# times to retry when the controller still reports ON, and how long to let the
+# controller settle before asking.
+OFF_VERIFY_ATTEMPTS = 3
+OFF_VERIFY_DELAY = 1.0
 
 
 def state_updated_signal(entry_id: str) -> str:
@@ -83,6 +90,9 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         self._reconnect_unsub: Callable[[], None] | None = None
         self._reconnect_attempt = 0
         self._removed = False
+        # Set when the BLE link drops (controller reset/power cycle): only then
+        # is the remembered scene re-applied after the next successful sync.
+        self._resync_after_disconnect = False
 
         self._device_type = entry.data.get("device_type", 2)
         model = entry.data.get("model", "")
@@ -153,14 +163,13 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         """Connect (or reconnect) the strip and resync its hardware state."""
         return await self._ensure_connected()
 
-    async def async_reapply_scene(self) -> None:
-        """Re-sync the strip and re-apply the remembered scene or pattern."""
-        if not self._entry.options.get(CONF_RESTORE_SCENE, False):
-            return
-        state = self._device.state
-        if state.scene is None and state.segment_colors is None:
-            return
-        await self._ensure_connected(resync=True)
+    def _error(self, translation_key: str) -> HomeAssistantError:
+        """Build a translated HomeAssistantError for this strip."""
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=translation_key,
+            translation_placeholders={"name": self._device.name},
+        )
 
     @callback
     def async_notify_changed(self) -> None:
@@ -174,6 +183,9 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         """Handle device disconnect and schedule a status resync."""
         _LOGGER.debug("Device %s disconnected", self._device.address)
         self._connected = False
+        # A dropped link is the only signal that the controller may have been
+        # reset (e.g. power glitch) and lost its scene; allow restore_scene.
+        self._resync_after_disconnect = True
         self.async_write_ha_state()
         self._schedule_reconnect()
 
@@ -188,6 +200,7 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         if not self._connected and not self._device.is_connected:
             # The controller may have rebooted into its power-on state while
             # HA was not connected; schedule a debounced reconnect + resync.
+            self._resync_after_disconnect = True
             self._schedule_reconnect()
 
     @callback
@@ -270,8 +283,10 @@ class MeRGBWLight(RestoreEntity, LightEntity):
                     )
                     await self._device.set_power(False)
                 elif (
-                    self._entry.options.get(CONF_RESTORE_SCENE, False)
+                    self._resync_after_disconnect
+                    and previous_power
                     and self._device.state.power
+                    and self._entry.options.get(CONF_RESTORE_SCENE, False)
                     and self._device.state.segment_colors is not None
                 ):
                     _LOGGER.info(
@@ -284,9 +299,11 @@ class MeRGBWLight(RestoreEntity, LightEntity):
                         self._device.state.segment_preset,
                     )
                 elif (
-                    self._entry.options.get(CONF_RESTORE_SCENE, False)
-                    and self._device.state.scene is not None
+                    self._resync_after_disconnect
+                    and previous_power
                     and self._device.state.power
+                    and self._entry.options.get(CONF_RESTORE_SCENE, False)
+                    and self._device.state.scene is not None
                 ):
                     scene = self._device.state.scene
                     _LOGGER.info(
@@ -296,6 +313,10 @@ class MeRGBWLight(RestoreEntity, LightEntity):
                         self._device.address,
                     )
                     await self._device.set_scene(scene, self._device.state.speed)
+                # The link-drop marker is consumed by the first successful sync:
+                # an ordinary connect or a failed sync keeps it only if it was
+                # set by a disconnect.
+                self._resync_after_disconnect = False
                 self.async_notify_changed()
 
             self._reconnect_attempt = 0
@@ -347,21 +368,74 @@ class MeRGBWLight(RestoreEntity, LightEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the light on."""
         if not await self._ensure_connected():
-            return
+            raise self._error("cannot_connect")
 
         brightness = kwargs.get(ATTR_BRIGHTNESS)
         rgb = kwargs.get(ATTR_RGB_COLOR)
-        
+
         # Convert HA brightness (0-255) to device brightness (0-100)
         device_brightness = int(brightness * 100 / 255) if brightness else None
-        
-        await self._device.turn_on(brightness=device_brightness, rgb=rgb)
+
+        ok = await self._device.turn_on(brightness=device_brightness, rgb=rgb)
+        if ok is False:
+            raise self._error("command_failed")
         self.async_notify_changed()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn the light off."""
-        if not await self._ensure_connected():
-            return
+        """Turn the light off and verify the result with SYNC_STATUS.
 
-        await self._device.turn_off()
+        Writes on this protocol are not acknowledged, and a controller running
+        a scene may ignore the power frame. So after each OFF we read the real
+        power state back; if the strip still reports ON we retry (leaving a
+        running scene first) and finally raise instead of pretending it is off.
+        """
+        if not await self._ensure_connected():
+            raise self._error("cannot_connect")
+
+        verified = False
+        for attempt in range(1, OFF_VERIFY_ATTEMPTS + 1):
+            state = self._device.state
+            if attempt > 1 and (state.scene is not None or state.segment_colors is not None):
+                # A controller in scene/segment mode may ignore the power
+                # frame; leave that mode by sending the current colour (0x03).
+                _LOGGER.debug(
+                    "Leaving scene/segment mode on %s before retrying OFF",
+                    self._device.address,
+                )
+                await self._device.set_color(state.red, state.green, state.blue)
+
+            await self._device.turn_off()
+            await asyncio.sleep(OFF_VERIFY_DELAY)
+
+            if not await self._device.sync_status():
+                _LOGGER.warning(
+                    "SYNC_STATUS failed after OFF for %s (attempt %d/%d)",
+                    self._device.address,
+                    attempt,
+                    OFF_VERIFY_ATTEMPTS,
+                )
+                await self._device.disconnect()
+                self._connected = False
+                if attempt < OFF_VERIFY_ATTEMPTS and not await self._ensure_connected():
+                    break
+                continue
+
+            if not self._device.state.power:
+                verified = True
+                break
+
+            _LOGGER.warning(
+                "Strip %s still reports ON after OFF (attempt %d/%d)",
+                self._device.address,
+                attempt,
+                OFF_VERIFY_ATTEMPTS,
+            )
+
+        if not verified:
+            # Report the state the controller actually has (ON) instead of
+            # pretending the strip is off.
+            self._device.state.power = True
+            self.async_notify_changed()
+            raise self._error("command_failed")
+
         self.async_notify_changed()

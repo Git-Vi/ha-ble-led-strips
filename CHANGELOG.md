@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.1 (2026-12-30)
+
+### Fixed
+- MeRGBW `turn_off` is now verified against the strip: writes are not acknowledged,
+  so the integration reads `SYNC_STATUS` back about 1 s after sending OFF. If the
+  controller still reports ON it retries up to 3 times (leaving a running scene via
+  `0x03` before the retry, because a controller in scene mode can ignore the power
+  frame). When the strip remains on, the service raises `command_failed` and Home
+  Assistant keeps reporting ON instead of a false `off`.
+- MeRGBW `turn_on` and `turn_off` raise a translated error (`cannot_connect` /
+  `command_failed`) when the strip cannot be reached or does not accept the command,
+  instead of silently returning.
+- `restore_scene` is applied only when the BLE link actually dropped and Home
+  Assistant last knew the strip as ON; it is no longer applied on an ordinary
+  reconnect or after a Home Assistant restart, and the controller is left untouched
+  when Home Assistant remembered OFF.
+
 ## 1.2.0 (2026-12-30)
 
 ### Added

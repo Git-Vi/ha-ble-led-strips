@@ -53,7 +53,7 @@
         "data_description": {
           "delay": "How long the BLE connection stays open after the last command. 0 keeps it connected until Home Assistant restarts.",
           "restore_off_after_reset": "If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller), send OFF immediately.",
-          "restore_scene": "If a scene or a static segment pattern is selected and the strip reconnects after the controller rebooted (for example after a power loss), send it again (the scene with its speed, or the segment colours). Also re-applies it after a Home Assistant restart."
+          "restore_scene": "If a scene or a static segment pattern is selected and Home Assistant last saw the strip ON, send it again when the strip reconnects after the controller rebooted (for example after a power loss): the scene with its speed, or the segment colours. Not re-applied on an ordinary reconnect or after a Home Assistant restart."
         }
       }
     }

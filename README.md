@@ -37,7 +37,7 @@ New families are added as another driver subpackage, not as another integration.
   `ble_led_strips.set_segment_colors` (MeRGBW static per-segment colours) and
   `ble_led_strips.send_raw` (ELK-BLEDOM raw command bytes, for protocol features
   the integration does not model yet).
-- **Options** - per-entry settings: MeRGBW: `restore_off_after_reset`;
+- **Options** - per-entry settings: MeRGBW: `restore_off_after_reset`, `restore_scene`;
   ELK-BLEDOM: `reset`, `delay` (disconnect delay), `model` and `effects_class`.
 - **Diagnostics** - state of the runtime instance, with the MAC address masked.
 - **No cloud, no telemetry** - talk to the strip over the local Bluetooth adapter or a
@@ -80,7 +80,7 @@ After setup open the entry's **Configure** to change options.
 | Protocol | Option | Meaning |
 |---|---|---|
 | MeRGBW | `restore_off_after_reset` | If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller into its power-on default), send OFF immediately. |
-| MeRGBW | `restore_scene` | If a scene is selected and the strip reconnects after a controller reset (for example a power loss), send the scene and its speed again. Also restarts the scene after a Home Assistant restart. |
+| MeRGBW | `restore_scene` | If a scene/segment pattern is selected and Home Assistant last saw the strip ON, re-send it when the strip reconnects after a dropped link (controller reset, e.g. a power glitch): the scene with its speed or the segment colours. Not applied on an ordinary reconnect or after a Home Assistant restart. |
 | ELK-BLEDOM | `reset` | Reset colour to white when the strip is turned on (helps with infrared remotes). |
 | ELK-BLEDOM | `delay` | Seconds the BLE connection stays open after the last command; `0` keeps it connected. |
 | ELK-BLEDOM | `model` | Controller model override. |
@@ -130,6 +130,14 @@ data:
   sends `SYNC_STATUS` and writes the real power state to Home Assistant. A controller
   that rebooted into ON becomes visible (and with `restore_off_after_reset` is turned
   back off) instead of staying invisible behind a stale `off`.
+- **MeRGBW `turn_off` is verified**: writes are not acknowledged, so after sending OFF
+  the integration reads `SYNC_STATUS` back (about 1 s later). If the controller still
+  reports ON it retries (leaving a running scene first, since a controller in scene
+  mode can ignore the power frame) up to 3 attempts; when the strip stays on, the
+  service raises an error and Home Assistant keeps showing ON instead of pretending
+  the strip is off.
+- **MeRGBW errors surface in the UI**: when the strip cannot be reached, `turn_on` and
+  `turn_off` raise a translated error instead of silently doing nothing.
 - **ELK-BLEDOM**: the protocol family has no reliable state-read command (a known
   limitation of the vendor protocol), so its state is optimistic and restored across
   restarts. If the controller resets to its power-on default while HA is idle, HA
