@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.0 (2026-12-30)
+
+### Added
+- MeRGBW scenes: a `select` entity **Scene** with the 109 dynamic scenes of the TG201A
+  controller (labels and indices reconstructed from Bluetooth captures of the MeRGBW
+  app) plus *Solid color* to leave scene mode, and a `number` entity **Scene speed**
+  (0-100 %). New protocol commands `0x06` (scene index as uint16 big-endian) and
+  `0x0F` (speed, inverted scale).
+- MeRGBW option `restore_scene`: after a reconnect (e.g. the controller rebooted from
+  a power glitch and lost its effect) re-send the selected scene and its speed; also
+  re-applies the restored scene after a Home Assistant restart.
+- The `light` entity reports the active scene and speed in its state attributes and
+  updates the scene entities after colour/power commands.
+
+### Changed
+- The MeRGBW light shares its connection with the scene entities: the select and the
+  number use the light's reconnect logic, so commands work after the automatic
+  reconnect.
+
 ## 1.0.1 (2026-12-29)
 
 ### Fixed

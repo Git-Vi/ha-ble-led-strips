@@ -72,3 +72,7 @@ BIND_STATE_TIMEOUT: Final = 0x03
 # Reconnect policy after a BLE disconnect or a new advertisement while disconnected.
 # First value is the debounce after disconnect; subsequent values are retry backoff.
 RECONNECT_DELAYS: Final = (2.5, 5.0, 10.0, 30.0, 60.0)
+
+# hass.data[DOMAIN] key holding the per-entry MeRGBWLight instances so that the
+# scene select and speed number entities can share the light's connection.
+DATA_LIGHTS: Final = "_mergbw_lights"

@@ -37,10 +37,12 @@ from .const import (
     CONF_PROTOCOL,
     CONF_RESET,
     CONF_RESTORE_OFF_AFTER_RESET,
+    CONF_RESTORE_SCENE,
     DEFAULT_DELAY,
     DEFAULT_DEVICE_TYPE,
     DEFAULT_RESET,
     DEFAULT_RESTORE_OFF_AFTER_RESET,
+    DEFAULT_RESTORE_SCENE,
     DOMAIN,
     PROTOCOL_ELKBLEDOM,
     PROTOCOL_MERGBW,
@@ -303,7 +305,10 @@ class BleLedStripsOptionsFlow(OptionsFlow):
                     data={
                         CONF_RESTORE_OFF_AFTER_RESET: user_input[
                             CONF_RESTORE_OFF_AFTER_RESET
-                        ]
+                        ],
+                        CONF_RESTORE_SCENE: user_input.get(
+                            CONF_RESTORE_SCENE, DEFAULT_RESTORE_SCENE
+                        ),
                     },
                 )
             return self.async_show_form(
@@ -315,6 +320,13 @@ class BleLedStripsOptionsFlow(OptionsFlow):
                             default=entry.options.get(
                                 CONF_RESTORE_OFF_AFTER_RESET,
                                 DEFAULT_RESTORE_OFF_AFTER_RESET,
+                            ),
+                        ): bool,
+                        vol.Optional(
+                            CONF_RESTORE_SCENE,
+                            default=entry.options.get(
+                                CONF_RESTORE_SCENE,
+                                DEFAULT_RESTORE_SCENE,
                             ),
                         ): bool,
                     }

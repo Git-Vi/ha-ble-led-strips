@@ -1,0 +1,135 @@
+"""Scene catalogue for MeRGBW controllers (TG201A and similar).
+
+The vendor app talks to the controller in "scenes" (dynamic effects).  Each
+scene is selected with command ``0x06`` carrying the scene index; command
+``0x0F`` sets the scene speed (0-100).
+
+Scene indices were reconstructed from Bluetooth HCI captures of the MeRGBW app
+(project NemoDam/MeRGBW_CLI, scene list verified index-for-index against the
+captured traffic).  Indices 76-83 are not exposed by the app and are omitted.
+Two scenes share a label in the app; the later one carries its index in
+parentheses so that every select option stays unique.
+"""
+
+from __future__ import annotations
+
+SOLID_OPTION = "Solid color"
+
+#: Ordered mapping of scene label -> scene index sent in command 0x06.
+SCENES: dict[str, int] = {
+    "Cycle": 1,
+    "Fantastic color": 2,
+    "Seven-color energy": 3,
+    "Seven-color jump": 4,
+    "Red-green-blue jump": 5,
+    "Yellow-cyan-violet jump": 6,
+    "Seven-color flash": 7,
+    "Red-green-blue flash": 8,
+    "Yellow-cyan-violet flash": 9,
+    "Seven-color gradient": 10,
+    "Alternating red-yellow gradient": 11,
+    "Alternating red-violet gradient": 12,
+    "Alternating green-cyan gradient": 13,
+    "Alternating green-yellow gradient": 14,
+    "Alternating blue-violet gradient": 15,
+    "Red accumulation": 16,
+    "Green accumulation": 17,
+    "Blue accumulation": 18,
+    "Yellow accumulation": 19,
+    "Cyan accumulation": 20,
+    "Violet accumulation": 21,
+    "White accumulation": 22,
+    "Seven-color chase": 23,
+    "Red-green-blue chase": 24,
+    "Yellow-cyan-violet chase": 25,
+    "Seven-color drift": 26,
+    "Red-green-blue drift": 27,
+    "Yellow-cyan-violet drift": 28,
+    "Seven-color spread": 29,
+    "Red-green-blue spread": 30,
+    "Yellow-cyan spread": 31,
+    "Seven-color melody close": 32,
+    "Red-green-blue melody close": 33,
+    "Yellow-cyan-violet melody close": 34,
+    "Seven-color opening and closing": 35,
+    "Red-green-blue opening and closing": 36,
+    "Yellow-cyan-violet opening and closing": 37,
+    "Red opening and closing": 38,
+    "Green opening and closing": 39,
+    "Blue opening and closing": 40,
+    "Yellow opening and closing": 41,
+    "Cyan opening and closing": 42,
+    "Violet opening and closing": 43,
+    "White opening and closing": 44,
+    "Seven-color light-to-dark transition": 45,
+    "Red-green-blue light-to-dark transition": 46,
+    "Violet-cyan-yellow light-to-dark transition": 47,
+    "Six-color dark transition (red)": 48,
+    "Six-color dark transition (green)": 49,
+    "Six-color dark transition (blue)": 50,
+    "Six-color dark transition (cyan)": 51,
+    "Six-color dark transition (yellow)": 52,
+    "Six-color dark transition (violet)": 53,
+    "Six-color dark transition (white)": 54,
+    "Seven-color flowing water": 55,
+    "Red-green-blue flowing water": 56,
+    "Cyan-yellow-violet flowing water": 57,
+    "Red-green flowing water": 58,
+    "Green-blue flowing water": 59,
+    "Yellow-blue flowing water": 60,
+    "Yellow-cyan flowing water": 61,
+    "Cyan-violet flowing water": 62,
+    "Black-white flowing water": 63,
+    "White-red-white flow": 64,
+    "White-green-white flow": 65,
+    "White-blue-white flow": 66,
+    "White-yellow-white flow": 67,
+    "White-cyan-white flow": 68,
+    "White-violet-white flow": 69,
+    "Red-white-red flow": 70,
+    "Green-white-green flow": 71,
+    "Blue-white-blue flow": 72,
+    "Yellow-white-yellow flow": 73,
+    "Cyan-white-cyan flow": 74,
+    "Violet-white-violet flow": 75,
+    "Red run": 84,
+    "Green run": 85,
+    "Blue run": 86,
+    "Yellow run": 87,
+    "Cyan run": 88,
+    "Violet run": 89,
+    "White run": 90,
+    "Seven-color run": 91,
+    "Red-green-blue run": 92,
+    "Violet-cyan-yellow run": 93,
+    "Blue-violet-cyan-yellow run": 94,
+    "Blue-green-cyan-yellow run": 95,
+    "Run with red dot on white background": 96,
+    "Run with green dot on red background": 97,
+    "Run with blue dot on green background": 98,
+    "Run with yellow dot on blue background": 99,
+    "Run with cyan dot on yellow background": 100,
+    "Run with violet dot on cyan background": 101,
+    "Run with white dot on violet background": 102,
+    "Run with white dot on red background": 103,
+    "Run with RGBYCV dot on red background": 104,
+    "Run with RGBYCV dot on green background": 105,
+    "Run with RGBYCV dot on blue background": 106,
+    "Run with RGBYCV dot on yellow background": 107,
+    "Run with RGBYCV dot on cyan background": 108,
+    "Run with RGBYCV dot on violet background": 109,
+    "Run with RGBYCV dot on white background": 110,
+    "Run with green dot on blue background": 111,
+    "Run with green dot on red background (112)": 112,
+    "Run with red dot on blue background": 113,
+    "Run with cyan dot on yellow background (114)": 114,
+    "Run with violet dot on yellow background": 115,
+    "Run with white dot on yellow background": 116,
+    "Run with yellow dot on white background": 117,
+}
+
+#: Scene index -> scene label (first label wins for duplicate indices).
+SCENE_NAMES: dict[int, str] = {index: name for name, index in SCENES.items()}
+
+#: Every select option: solid colour mode first, then the scenes in app order.
+OPTIONS: list[str] = [SOLID_OPTION, *SCENES]

@@ -23,6 +23,10 @@ New families are added as another driver subpackage, not as another integration.
   ELK-BLEDOM).
 - **One `light` entity per strip** - with the colour modes, effects and attributes the
   protocol actually supports.
+- **Extra entities for MeRGBW** - a **Scene** `select` with the 109 dynamic scenes of
+  the controller (plus *Solid color* to leave scene mode) and a **Scene speed** `number`
+  (0-100 %). Scene commands are `0x06` (index) and `0x0F` (speed); picking *Solid color*
+  re-sends the current colour, which leaves scene mode.
 - **Extra entities for ELK-BLEDOM** - effect speed, microphone settings and motor
   (gobo) controls, exposed as `number`, `select` and `switch` entities.
 - **Services** - `ble_led_strips.set_random_color`, `ble_led_strips.set_rgb_color`,
@@ -71,6 +75,7 @@ After setup open the entry's **Configure** to change options.
 | Protocol | Option | Meaning |
 |---|---|---|
 | MeRGBW | `restore_off_after_reset` | If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller into its power-on default), send OFF immediately. |
+| MeRGBW | `restore_scene` | If a scene is selected and the strip reconnects after a controller reset (for example a power loss), send the scene and its speed again. Also restarts the scene after a Home Assistant restart. |
 | ELK-BLEDOM | `reset` | Reset colour to white when the strip is turned on (helps with infrared remotes). |
 | ELK-BLEDOM | `delay` | Seconds the BLE connection stays open after the last command; `0` keeps it connected. |
 | ELK-BLEDOM | `model` | Controller model override. |

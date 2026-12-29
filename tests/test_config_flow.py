@@ -27,6 +27,7 @@ from custom_components.ble_led_strips.const import (
     CONF_PROTOCOL,
     CONF_RESET,
     CONF_RESTORE_OFF_AFTER_RESET,
+    CONF_RESTORE_SCENE,
     DOMAIN,
     PROTOCOL_ELKBLEDOM,
     PROTOCOL_MERGBW,
@@ -336,10 +337,12 @@ class TestOptionsFlow:
         assert result["step_id"] == "init"
 
         result = await hass.config_entries.options.async_configure(
-            result["flow_id"], user_input={CONF_RESTORE_OFF_AFTER_RESET: True}
+            result["flow_id"],
+            user_input={CONF_RESTORE_OFF_AFTER_RESET: True, CONF_RESTORE_SCENE: True},
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert entry.options[CONF_RESTORE_OFF_AFTER_RESET] is True
+        assert entry.options[CONF_RESTORE_SCENE] is True
 
     async def test_elkbledom_options(self, hass: HomeAssistant) -> None:
         entry = MockConfigEntry(

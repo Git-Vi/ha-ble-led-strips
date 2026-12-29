@@ -22,14 +22,26 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from ..const import CONF_RESTORE_OFF_AFTER_RESET
-from .const import DOMAIN, DEVICE_TYPE_NAMES, RECONNECT_DELAYS
+from ..const import CONF_RESTORE_OFF_AFTER_RESET, CONF_RESTORE_SCENE
+from .const import DATA_LIGHTS, DOMAIN, DEVICE_TYPE_NAMES, RECONNECT_DELAYS
 from .protocol import MeRGBWDevice
+from .scenes import SCENE_NAMES
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def state_updated_signal(entry_id: str) -> str:
+    """Dispatcher signal sent when a MeRGBW strip state changed."""
+    return f"{DOMAIN}_{entry_id}_state_updated"
+
+
+def get_light(hass: HomeAssistant, entry_id: str) -> "MeRGBWLight | None":
+    """Return the light entity of a MeRGBW entry, if it has been created."""
+    return hass.data.get(DOMAIN, {}).get(DATA_LIGHTS, {}).get(entry_id)
 
 
 async def async_setup_entry(
@@ -39,7 +51,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up MeRGBW light based on a config entry."""
     device: MeRGBWDevice = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([MeRGBWLight(device, entry)])
+    light = MeRGBWLight(device, entry)
+    hass.data.setdefault(DOMAIN, {}).setdefault(DATA_LIGHTS, {})[entry.entry_id] = light
+    async_add_entities([light])
 
 
 class MeRGBWLight(RestoreEntity, LightEntity):
@@ -125,7 +139,34 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         """Cancel pending reconnect when the entity is removed."""
         self._removed = True
         self._cancel_reconnect()
+        lights = self.hass.data.get(DOMAIN, {}).get(DATA_LIGHTS, {})
+        if lights.get(self._entry.entry_id) is self:
+            lights.pop(self._entry.entry_id, None)
         await super().async_will_remove_from_hass()
+
+    @property
+    def device(self) -> MeRGBWDevice:
+        """Return the protocol device shared with the other entities."""
+        return self._device
+
+    async def async_ensure_connected(self) -> bool:
+        """Connect (or reconnect) the strip and resync its hardware state."""
+        return await self._ensure_connected()
+
+    async def async_reapply_scene(self) -> None:
+        """Re-sync the strip and re-apply the remembered scene if enabled."""
+        if not self._entry.options.get(CONF_RESTORE_SCENE, False):
+            return
+        if self._device.state.scene is None:
+            return
+        await self._ensure_connected(resync=True)
+
+    @callback
+    def async_notify_changed(self) -> None:
+        """Tell the sibling entities (scene select, speed number) to refresh."""
+        self.async_write_ha_state()
+        if (hass := getattr(self, "hass", None)) is not None:
+            async_dispatcher_send(hass, state_updated_signal(self._entry.entry_id))
 
     @callback
     def _handle_disconnect(self) -> None:
@@ -227,7 +268,20 @@ class MeRGBWLight(RestoreEntity, LightEntity):
                         self._device.address,
                     )
                     await self._device.set_power(False)
-                self.async_write_ha_state()
+                elif (
+                    self._entry.options.get(CONF_RESTORE_SCENE, False)
+                    and self._device.state.scene is not None
+                    and self._device.state.power
+                ):
+                    scene = self._device.state.scene
+                    _LOGGER.info(
+                        "Re-applying scene %s (speed %d) to strip %s after reconnect",
+                        SCENE_NAMES.get(scene, scene),
+                        self._device.state.speed,
+                        self._device.address,
+                    )
+                    await self._device.set_scene(scene, self._device.state.speed)
+                self.async_notify_changed()
 
             self._reconnect_attempt = 0
             self._cancel_reconnect()
@@ -262,9 +316,12 @@ class MeRGBWLight(RestoreEntity, LightEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return extra state attributes."""
+        scene = self._device.state.scene
         return {
             "device_type": self._device_type,
             "device_type_name": self._device_type_name,
+            "scene": SCENE_NAMES.get(scene, str(scene)) if scene is not None else None,
+            "scene_speed": self._device.state.speed,
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -279,7 +336,7 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         device_brightness = int(brightness * 100 / 255) if brightness else None
         
         await self._device.turn_on(brightness=device_brightness, rgb=rgb)
-        self.async_write_ha_state()
+        self.async_notify_changed()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the light off."""
@@ -287,4 +344,4 @@ class MeRGBWLight(RestoreEntity, LightEntity):
             return
 
         await self._device.turn_off()
-        self.async_write_ha_state()
+        self.async_notify_changed()

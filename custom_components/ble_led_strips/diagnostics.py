@@ -50,6 +50,8 @@ async def async_get_config_entry_diagnostics(
             "rgb": [state.red, state.green, state.blue],
             "device_type": state.device_type,
             "led_count": state.led_count,
+            "scene": state.scene,
+            "scene_speed": state.speed,
         }
     elif isinstance(instance, BLEDOMInstance):
         diagnostics["runtime"] = {

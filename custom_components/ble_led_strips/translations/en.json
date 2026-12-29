@@ -47,13 +47,35 @@
           "delay": "Disconnect delay in seconds (0 = stay connected)",
           "model": "Controller model",
           "effects_class": "Effect set",
-          "restore_off_after_reset": "Keep the strip OFF after a controller reset"
+          "restore_off_after_reset": "Keep the strip OFF after a controller reset",
+          "restore_scene": "Re-apply the selected scene after a controller reset"
         },
         "data_description": {
           "delay": "How long the BLE connection stays open after the last command. 0 keeps it connected until Home Assistant restarts.",
-          "restore_off_after_reset": "If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller), send OFF immediately."
+          "restore_off_after_reset": "If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller), send OFF immediately.",
+          "restore_scene": "If a scene is selected and the strip reconnects after the controller rebooted (for example after a power loss), send the scene and its speed again. Also restarts the scene animation after a Home Assistant restart."
         }
       }
+    }
+  },
+  "entity": {
+    "select": {
+      "scene": {
+        "name": "Scene"
+      }
+    },
+    "number": {
+      "scene_speed": {
+        "name": "Scene speed"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not connect to {name}. The strip is out of range or busy."
+    },
+    "command_failed": {
+      "message": "{name} did not accept the command. Try again."
     }
   }
 }

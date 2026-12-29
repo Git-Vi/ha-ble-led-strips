@@ -7,6 +7,11 @@ MeRGBW protocol driver (custom_components/ble_led_strips/mergbw/):
     Copyright (c) 2025 Espen Hovlandsdal
     https://github.com/rexxars/ha-mergbw (MIT License)
 
+MeRGBW scene catalogue (custom_components/ble_led_strips/mergbw/scenes.py):
+    Scene names and indices were reconstructed from Bluetooth captures of the
+    MeRGBW app by the NemoDam/MeRGBW_CLI project
+    https://github.com/NemoDam/MeRGBW_CLI
+
 ELK-BLEDOM protocol driver, model database and effects data
 (custom_components/ble_led_strips/elkbledom/):
     Copyright (c) 2019 dave-code-ruiz

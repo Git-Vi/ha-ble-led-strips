@@ -22,6 +22,8 @@ from .const import (
     CMD_SET_COLOR,
     CMD_SET_BRIGHTNESS,
     CMD_CHECK_BIND_STATE,
+    CMD_SET_MODE,
+    CMD_SET_MODE_SPEED,
     TWO_BYTE_BRIGHTNESS_TYPES,
     BINDING_REQUIRED_TYPES,
     BIND_STATE_BOUND,
@@ -35,6 +37,26 @@ HSV_COLOR_TYPES = {1, 2, 4}  # Letters, RGB Line, Handle
 def calculate_checksum(data: bytes) -> int:
     """Calculate checksum for packet."""
     return (~sum(data)) & 0xFF
+
+def scene_payload(scene_id: int) -> bytes:
+    """Payload of CMD_SET_MODE (0x06): scene index as uint16 big-endian.
+
+    Controllers of types 1, 2 and 4 expect the index as a 16-bit value, so
+    scene 26 is sent as ``00 1A`` (matches captures of the vendor app).
+    """
+    scene_id = max(0, min(255, int(scene_id)))
+    return bytes([(scene_id >> 8) & 0xFF, scene_id & 0xFF])
+
+
+def scene_speed_payload(speed: int) -> bytes:
+    """Payload of CMD_SET_MODE_SPEED (0x0F): 1 byte, inverted scale.
+
+    The app slider is 0-100 % (0 = slowest); the firmware expects
+    ``100 - speed`` (0 = maximum, 100 = stopped).
+    """
+    speed = max(0, min(100, int(speed)))
+    return bytes([100 - speed])
+
 
 def build_packet(command: int, payload: bytes = b"") -> bytes:
     """Build a command packet.
@@ -89,6 +111,10 @@ class DeviceState:
     device_type: int = 2
     led_count: int = 0
     firmware: str = ""
+    # Active dynamic scene (index sent in CMD_SET_MODE); None = solid colour.
+    scene: int | None = None
+    # Speed of the active scene, 0-100 as shown to the user (not inverted).
+    speed: int = 50
 
 
 class MeRGBWDevice:
@@ -319,6 +345,9 @@ class MeRGBWDevice:
             self._state.red = r
             self._state.green = g
             self._state.blue = b
+            # A colour frame leaves scene mode: the controller switches back
+            # to a static colour.
+            self._state.scene = None
             return True
         return False
 
@@ -343,6 +372,34 @@ class MeRGBWDevice:
             self._state.brightness = brightness
             return True
         return False
+
+    async def set_scene(self, scene_id: int, speed: int | None = None) -> bool:
+        """Select a dynamic scene (CMD_SET_MODE) followed by its speed.
+
+        The vendor app always sends CMD_SET_MODE_SPEED right after the scene
+        index, so the speed frame is part of the same operation.
+        """
+        scene_id = max(0, min(255, int(scene_id)))
+        target_speed = self._state.speed if speed is None else max(0, min(100, int(speed)))
+        result = await self._send_command(
+            CMD_SET_MODE, scene_payload(scene_id), wait_response=False
+        )
+        if result is None:
+            return False
+        self._state.scene = scene_id
+        await asyncio.sleep(0.1)
+        return await self.set_scene_speed(target_speed)
+
+    async def set_scene_speed(self, speed: int) -> bool:
+        """Set the speed of the active scene (0-100 %)."""
+        speed = max(0, min(100, int(speed)))
+        result = await self._send_command(
+            CMD_SET_MODE_SPEED, scene_speed_payload(speed), wait_response=False
+        )
+        if result is None:
+            return False
+        self._state.speed = speed
+        return True
 
     async def turn_on(self, brightness: int | None = None, rgb: tuple[int, int, int] | None = None) -> bool:
         """Turn on with optional brightness and color."""

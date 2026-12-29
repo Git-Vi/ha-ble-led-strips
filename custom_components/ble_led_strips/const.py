@@ -18,10 +18,12 @@ CONF_EFFECTS_CLASS: Final = "effects_class"
 CONF_RESET: Final = "reset"
 CONF_DELAY: Final = "delay"
 CONF_RESTORE_OFF_AFTER_RESET: Final = "restore_off_after_reset"
+CONF_RESTORE_SCENE: Final = "restore_scene"
 
 DEFAULT_RESET: Final = False
 DEFAULT_DELAY: Final = 120
 DEFAULT_RESTORE_OFF_AFTER_RESET: Final = False
+DEFAULT_RESTORE_SCENE: Final = False
 DEFAULT_DEVICE_TYPE: Final = 2  # MeRGBW "RGB Line/Strip"
 
 # Supported BLE protocols. One config entry is one strip, one protocol.
