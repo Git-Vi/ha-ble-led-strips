@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.1 (2026-12-29)
+
+### Fixed
+- Strips could not be set up: `ConfigEntryNotReady` ("Bluetooth device … was not
+  found" / "… couldn't find a nearby device") even though the scanner saw the device.
+  Version 1.0.0 stored the address lower-cased (`format_mac`), while Home Assistant's
+  Bluetooth manager keys devices by the address exactly as the scanner reports it
+  (upper case) — `async_ble_device_from_address()` returned `None`, the per-entry
+  advertisement callback matcher never fired and ELK-BLEDOM advertisement matching
+  missed the device.
+- Addresses are now stored and looked up in the canonical upper-case form; config flow
+  `VERSION` is 2 and existing version 1 entries are migrated on load (address in
+  entry data and `unique_id` upper-cased).
+
 ## 1.0.0 (2026-12-24)
 
 Initial public release: one integration, two protocol families.

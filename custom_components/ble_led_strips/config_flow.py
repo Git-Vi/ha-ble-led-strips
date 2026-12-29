@@ -25,7 +25,8 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
-from homeassistant.helpers.device_registry import format_mac
+
+from .util import format_address
 
 from .const import (
     CONF_DELAY,
@@ -59,19 +60,19 @@ _MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 def _normalize_address(value: str) -> str | None:
     """Return a canonical MAC address or None if the input is not one."""
     try:
-        normalized = format_mac(value)
+        normalized = format_address(value)
     except (ValueError, TypeError):
         return None
     if not _MAC_RE.match(normalized):
         return None
-    return normalized.lower()
+    return normalized
 
 
 async def async_describe_device(
     hass: Any, service_info: BluetoothServiceInfoBleak
 ) -> dict[str, Any] | None:
     """Identify a discovered strip and return its config entry description."""
-    address = format_mac(service_info.address)
+    address = format_address(service_info.address)
 
     mergbw_info = parse_mergbw_advertisement(service_info)
     if mergbw_info is not None:
@@ -107,7 +108,7 @@ async def async_describe_device(
 class BleLedStripsConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for BLE LED Strips."""
 
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self) -> None:
         """Initialize the flow."""
@@ -136,7 +137,7 @@ class BleLedStripsConfigFlow(ConfigFlow, domain=DOMAIN):
         self, discovery_info: BluetoothServiceInfoBleak
     ) -> ConfigFlowResult:
         """Handle a flow initialized by Bluetooth discovery."""
-        await self.async_set_unique_id(format_mac(discovery_info.address).lower())
+        await self.async_set_unique_id(format_address(discovery_info.address))
         self._abort_if_unique_id_configured()
 
         info = await async_describe_device(self.hass, discovery_info)
@@ -187,7 +188,7 @@ class BleLedStripsConfigFlow(ConfigFlow, domain=DOMAIN):
         current_addresses = self._async_current_ids()
         self._discovered = {}
         for service_info in async_discovered_service_info(self.hass, connectable=True):
-            address = format_mac(service_info.address).lower()
+            address = format_address(service_info.address)
             if address in current_addresses or address in self._discovered:
                 continue
             info = await async_describe_device(self.hass, service_info)

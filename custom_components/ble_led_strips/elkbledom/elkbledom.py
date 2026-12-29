@@ -157,7 +157,7 @@ class DeviceData():
 class BLEDOMInstance:
     def __init__(self, address, reset: bool, delay: int, hass, forced_model: str = None) -> None:
         self.loop = asyncio.get_running_loop()
-        self._address = address
+        self._address = str(address).upper()
         self._reset = reset
         self._delay = delay
         self._hass = hass
@@ -202,7 +202,7 @@ class BLEDOMInstance:
             LOGGER.error("Error getting device: %s", error)
 
         for discovery_info in async_discovered_service_info(hass):
-            if discovery_info.address == address:
+            if discovery_info.address == self._address:
                 devicedata = DeviceData(hass, discovery_info)
                 #LOGGER.debug("device %s: %s %s",devicedata.name, devicedata.address, devicedata.rssi)
                 if devicedata.is_supported:

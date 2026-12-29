@@ -9,7 +9,6 @@ from homeassistant import config_entries
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers.device_registry import format_mac
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -141,8 +140,8 @@ class TestNormalizeAddress:
     """Address validation used by the manual step."""
 
     def test_valid_formats(self) -> None:
-        assert _normalize_address("AA:BB:CC:DD:EE:FF") == "aa:bb:cc:dd:ee:ff"
-        assert _normalize_address("aa:bb:cc:dd:ee:ff") == "aa:bb:cc:dd:ee:ff"
+        assert _normalize_address("AA:BB:CC:DD:EE:FF") == "AA:BB:CC:DD:EE:FF"
+        assert _normalize_address("aa:bb:cc:dd:ee:ff") == "AA:BB:CC:DD:EE:FF"
 
     def test_invalid(self) -> None:
         assert _normalize_address("not-a-mac") is None
@@ -158,7 +157,7 @@ class TestDescribeDevice:
         info = await async_describe_device(hass, mer_service_info)
         assert info is not None
         assert info[CONF_PROTOCOL] == PROTOCOL_MERGBW
-        assert info[CONF_ADDRESS] == format_mac(TEST_ADDRESS).lower()
+        assert info[CONF_ADDRESS] == TEST_ADDRESS.upper()
         assert info[CONF_MODEL] == TEST_MODEL
         assert info[CONF_DEVICE_TYPE] == TEST_DEVICE_TYPE
 
@@ -169,7 +168,7 @@ class TestDescribeDevice:
         info = await async_describe_device(hass, elk_service_info)
         assert info is not None
         assert info[CONF_PROTOCOL] == PROTOCOL_ELKBLEDOM
-        assert info[CONF_ADDRESS] == format_mac(ELK_ADDRESS).lower()
+        assert info[CONF_ADDRESS] == ELK_ADDRESS.upper()
         assert info[CONF_MODEL] == ELK_MODEL
         assert info[CONF_EFFECTS_CLASS] == "EFFECTS"
 
@@ -184,7 +183,7 @@ class TestConfigFlow:
 
     def test_flow_init(self) -> None:
         flow = BleLedStripsConfigFlow()
-        assert flow.VERSION == 1
+        assert flow.VERSION == 2
 
     async def test_bluetooth_discovery_mergbw(
         self, hass: HomeAssistant, mer_service_info: BluetoothServiceInfoBleak
@@ -203,7 +202,7 @@ class TestConfigFlow:
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["title"] == TEST_NAME
         data = result["data"]
-        assert data[CONF_ADDRESS] == format_mac(TEST_ADDRESS).lower()
+        assert data[CONF_ADDRESS] == TEST_ADDRESS.upper()
         assert data[CONF_PROTOCOL] == PROTOCOL_MERGBW
         assert data[CONF_MODEL] == TEST_MODEL
         assert data[CONF_DEVICE_TYPE] == TEST_DEVICE_TYPE
@@ -236,7 +235,7 @@ class TestConfigFlow:
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "user"
 
-        elk_address = format_mac(ELK_ADDRESS).lower()
+        elk_address = ELK_ADDRESS.upper()
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input={CONF_ADDRESS: elk_address}
         )
@@ -265,7 +264,7 @@ class TestConfigFlow:
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["title"] == "Hall strip"
-        assert result["data"][CONF_ADDRESS] == "aa:bb:cc:dd:ee:01"
+        assert result["data"][CONF_ADDRESS] == "AA:BB:CC:DD:EE:01"
         assert result["data"][CONF_PROTOCOL] == PROTOCOL_MERGBW
         assert result["data"][CONF_DEVICE_TYPE] == 2
 

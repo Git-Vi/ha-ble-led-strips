@@ -55,6 +55,7 @@ from .const import (
 from .elkbledom.elkbledom import BLEDOMInstance
 from .elkbledom.model import ensure_models_loaded
 from .mergbw.protocol import MeRGBWDevice
+from .util import format_address
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,10 +119,41 @@ SERVICE_SEND_RAW_SCHEMA = vol.Schema(
 )
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate an old config entry to the current version.
+
+    Version 1 stored the address in lower case.  Home Assistant's Bluetooth
+    manager keys devices by the address as the scanner reports it (upper
+    case), so a lower-case address can never be looked up.
+    """
+    _LOGGER.debug(
+        "Migrating %s entry %s from version %s",
+        DOMAIN,
+        entry.entry_id,
+        entry.version,
+    )
+    if entry.version > 2:
+        return False
+    if entry.version == 1:
+        raw_address = str(entry.data.get(CONF_ADDRESS, "")).strip()
+        new_data = dict(entry.data)
+        if raw_address:
+            new_data[CONF_ADDRESS] = format_address(raw_address)
+        unique_id = entry.unique_id or raw_address
+        hass.config_entries.async_update_entry(
+            entry,
+            data=new_data,
+            unique_id=format_address(unique_id) if unique_id else None,
+            version=2,
+        )
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one BLE LED strip from a config entry."""
     hass.data.setdefault(DOMAIN, {})
     protocol = entry.data.get(CONF_PROTOCOL, PROTOCOL_MERGBW)
+    address = format_address(str(entry.data[CONF_ADDRESS]))
 
     if protocol == PROTOCOL_MERGBW:
         instance: MeRGBWDevice | BLEDOMInstance = await _async_setup_mergbw(
@@ -148,7 +180,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_register_callback(
             hass,
             _async_device_updated,
-            BluetoothCallbackMatcher(address=entry.data[CONF_ADDRESS]),
+            BluetoothCallbackMatcher(address=address),
             BluetoothScanningMode.ACTIVE,
         )
     )
@@ -182,7 +214,7 @@ async def _async_setup_mergbw(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> MeRGBWDevice:
     """Create the MeRGBW runtime for an entry."""
-    address = str(entry.data[CONF_ADDRESS])
+    address = format_address(str(entry.data[CONF_ADDRESS]))
     ble_device = async_ble_device_from_address(hass, address, connectable=True)
     if ble_device is None:
         raise ConfigEntryNotReady(
@@ -205,7 +237,9 @@ async def _async_setup_elkbledom(
         CONF_DELAY, entry.data.get(CONF_DELAY, DEFAULT_DELAY)
     )
     model = entry.options.get(CONF_MODEL) or entry.data.get(CONF_MODEL) or ""
-    return BLEDOMInstance(str(entry.data[CONF_ADDRESS]), reset, delay, hass, model)
+    return BLEDOMInstance(
+        format_address(str(entry.data[CONF_ADDRESS])), reset, delay, hass, model
+    )
 
 
 async def _async_close(instance: MeRGBWDevice | BLEDOMInstance) -> None:
