@@ -110,3 +110,27 @@ send_raw:
           min: 0
           max: 5000
           unit_of_measurement: ms
+set_segment_colors:
+  name: Set segment colors
+  description: >-
+    Paint a MeRGBW strip with static per-segment colours (command 0x04). The
+    strip is split into 20 fixed segments; a shorter colour list is repeated
+    cyclically, so three colours give an RGB pattern across the strip.
+  fields:
+    entity_id:
+      name: Entity
+      description: The MeRGBW light entity to paint.
+      required: true
+      example: "light.led_strip"
+      selector:
+        entity:
+          domain: light
+          integration: ble_led_strips
+    colors:
+      name: Colors
+      description: List of 1-20 colours, each a "#RRGGBB" string or an [r, g, b] triple.
+      required: true
+      example: '["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff"]'
+      selector:
+        object:
+

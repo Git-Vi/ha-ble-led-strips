@@ -20,6 +20,7 @@ from .const import (
     CMD_SYNC_STATUS,
     CMD_POWER,
     CMD_SET_COLOR,
+    CMD_SET_PART_COLOR,
     CMD_SET_BRIGHTNESS,
     CMD_CHECK_BIND_STATE,
     CMD_SET_MODE,
@@ -27,6 +28,9 @@ from .const import (
     TWO_BYTE_BRIGHTNESS_TYPES,
     BINDING_REQUIRED_TYPES,
     BIND_STATE_BOUND,
+    SEGMENT_COUNT,
+    DEFAULT_MTU,
+    PART_COLOR_LEAD,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +60,74 @@ def scene_speed_payload(speed: int) -> bytes:
     """
     speed = max(0, min(100, int(speed)))
     return bytes([100 - speed])
+
+
+def calculate_checksum_folded(data: bytes) -> int:
+    """Checksum of a fragmented (sequence-numbered) frame.
+
+    Unlike single frames, multi-frame commands checksum with end-around carry
+    (Java ``CommandUtils.getSeqCommand``): the byte sum is folded, not masked.
+    """
+    total = sum(data)
+    while total > 255:
+        total = (total >> 8) + (total & 0xFF)
+    return (~total) & 0xFF
+
+
+def build_seq_packet(command: int, chunk: bytes, seq: int) -> bytes:
+    """Build one fragment of a multi-frame command.
+
+    ``seq`` is the chunk number (1, 2, ...) with ``0xFF`` on the last chunk.
+    """
+    length = 5 + len(chunk)
+    packet = bytearray(length)
+    packet[0] = HEADER_CMD
+    packet[1] = command & 0xFF
+    packet[2] = seq & 0xFF
+    packet[3] = length & 0xFF
+    packet[4 : 4 + len(chunk)] = chunk
+    packet[length - 1] = calculate_checksum_folded(bytes(packet[:-1]))
+    return bytes(packet)
+
+
+def part_color_payload(colors: list[tuple[int, int, int]]) -> bytes:
+    """Payload of CMD_SET_PART_COLOR (0x04): 0x01 followed by 20 RGB triples.
+
+    The list is repeated cyclically until all ``SEGMENT_COUNT`` segments have a
+    colour; extra entries are dropped.
+    """
+    if not colors:
+        raise ValueError("at least one colour is required")
+    payload = bytearray([PART_COLOR_LEAD])
+    for index in range(SEGMENT_COUNT):
+        red, green, blue = colors[index % len(colors)]
+        payload += bytes(
+            (
+                max(0, min(255, int(red))),
+                max(0, min(255, int(green))),
+                max(0, min(255, int(blue))),
+            )
+        )
+    return bytes(payload)
+
+
+def part_color_frames(
+    colors: list[tuple[int, int, int]], mtu: int = DEFAULT_MTU
+) -> list[bytes]:
+    """Split the CMD_SET_PART_COLOR payload into writes of at most ``MTU - 8``."""
+    payload = part_color_payload(colors)
+    chunk_size = max(1, int(mtu) - 8)
+    chunks = [
+        payload[start : start + chunk_size]
+        for start in range(0, len(payload), chunk_size)
+    ]
+    frames = []
+    for index, chunk in enumerate(chunks):
+        is_last = index == len(chunks) - 1
+        frames.append(
+            build_seq_packet(CMD_SET_PART_COLOR, chunk, 0xFF if is_last else index + 1)
+        )
+    return frames
 
 
 def build_packet(command: int, payload: bytes = b"") -> bytes:
@@ -115,6 +187,10 @@ class DeviceState:
     scene: int | None = None
     # Speed of the active scene, 0-100 as shown to the user (not inverted).
     speed: int = 50
+    # Static per-segment colours (CMD_SET_PART_COLOR); None = not in segment mode.
+    segment_colors: list[tuple[int, int, int]] | None = None
+    # Name of the selected segment preset; None with segment_colors set = custom.
+    segment_preset: str | None = None
 
 
 class MeRGBWDevice:
@@ -345,9 +421,11 @@ class MeRGBWDevice:
             self._state.red = r
             self._state.green = g
             self._state.blue = b
-            # A colour frame leaves scene mode: the controller switches back
-            # to a static colour.
+            # A colour frame leaves scene and segment mode: the controller
+            # switches back to one static colour for the whole strip.
             self._state.scene = None
+            self._state.segment_colors = None
+            self._state.segment_preset = None
             return True
         return False
 
@@ -387,6 +465,8 @@ class MeRGBWDevice:
         if result is None:
             return False
         self._state.scene = scene_id
+        self._state.segment_colors = None
+        self._state.segment_preset = None
         await asyncio.sleep(0.1)
         return await self.set_scene_speed(target_speed)
 
@@ -399,6 +479,69 @@ class MeRGBWDevice:
         if result is None:
             return False
         self._state.speed = speed
+        return True
+
+    @property
+    def _mtu(self) -> int:
+        """Negotiated ATT MTU, clamped to the range the vendor app uses."""
+        mtu = getattr(self._client, "mtu_size", None)
+        if not isinstance(mtu, int) or mtu <= DEFAULT_MTU:
+            return DEFAULT_MTU
+        return min(mtu, 247)
+
+    async def _write_frames(self, frames: list[bytes]) -> bool:
+        """Write pre-built frames in order (used by multi-frame commands)."""
+        if not self._client or not self._client.is_connected:
+            _LOGGER.error("Not connected to device")
+            return False
+
+        async with self._lock:
+            for index, frame in enumerate(frames):
+                _LOGGER.debug(
+                    "Sending frame %d/%d to %s: %s",
+                    index + 1,
+                    len(frames),
+                    WRITE_CHAR_UUID,
+                    frame.hex(),
+                )
+                try:
+                    await self._client.write_gatt_char(
+                        WRITE_CHAR_UUID, frame, response=False
+                    )
+                except Exception as e:
+                    _LOGGER.error(
+                        "Failed to write frame %d of command 0x%02x: %s",
+                        index + 1,
+                        frame[1],
+                        e,
+                    )
+                    return False
+                # Small gap between fragments, as the vendor app does.
+                await asyncio.sleep(0.05)
+        return True
+
+    async def set_part_colors(
+        self,
+        colors: list[tuple[int, int, int]],
+        preset: str | None = None,
+    ) -> bool:
+        """Paint the strip's segments with static colours (CMD_SET_PART_COLOR).
+
+        ``colors`` holds one RGB triple per segment; shorter lists repeat,
+        longer ones are cut after 20 segments.  The colour list is remembered
+        in the device state so ``restore_scene`` can re-apply it after the
+        controller lost it (power cycle, Home Assistant restart).
+        """
+        if not colors:
+            return False
+        frames = part_color_frames(list(colors), self._mtu)
+        if not await self._write_frames(frames):
+            return False
+        self._state.segment_colors = [
+            (int(red), int(green), int(blue)) for red, green, blue in colors
+        ]
+        self._state.segment_preset = preset
+        self._state.scene = None
         return True
 
     async def turn_on(self, brightness: int | None = None, rgb: tuple[int, int, int] | None = None) -> bool:

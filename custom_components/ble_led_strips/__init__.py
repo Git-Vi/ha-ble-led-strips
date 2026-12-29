@@ -51,10 +51,13 @@ from .const import (
     SERVICE_SEND_RAW,
     SERVICE_SET_RANDOM_COLOR,
     SERVICE_SET_RGB_COLOR,
+    SERVICE_SET_SEGMENT_COLORS,
 )
 from .elkbledom.elkbledom import BLEDOMInstance
 from .elkbledom.model import ensure_models_loaded
+from .mergbw.light import get_light
 from .mergbw.protocol import MeRGBWDevice
+from .mergbw.segments import fill_segment_colors
 from .util import format_address
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,6 +117,40 @@ SERVICE_SEND_RAW_SCHEMA = vol.Schema(
         ),
         vol.Optional("delay_ms", default=80): vol.All(
             vol.Coerce(int), vol.Range(min=0, max=5000)
+        ),
+    }
+)
+
+
+def _segment_colour(value: object) -> tuple[int, int, int]:
+    """Validate one colour given as "#RRGGBB", "RRGGBB" or [r, g, b]."""
+    if isinstance(value, str):
+        text = value.strip().lstrip("#")
+        if len(text) == 3:
+            text = "".join(char * 2 for char in text)
+        if len(text) != 6:
+            raise vol.Invalid(f"'{value}' is not a hex colour like #RRGGBB")
+        try:
+            return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+        except ValueError as err:
+            raise vol.Invalid(
+                f"'{value}' is not a hex colour like #RRGGBB"
+            ) from err
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        try:
+            channels = [int(channel) for channel in value]
+        except (TypeError, ValueError) as err:
+            raise vol.Invalid(f"'{value}' is not an RGB triple") from err
+        if all(0 <= channel <= 255 for channel in channels):
+            return (channels[0], channels[1], channels[2])
+    raise vol.Invalid(f"'{value}' is not a colour (use '#RRGGBB' or [r, g, b])")
+
+
+SERVICE_SET_SEGMENT_COLORS_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_ids,
+        vol.Required("colors"): vol.All(
+            cv.ensure_list, vol.Length(min=1, max=20), [_segment_colour]
         ),
     }
 )
@@ -354,4 +391,42 @@ def _async_register_services(hass: HomeAssistant) -> None:
             SERVICE_SEND_RAW,
             handle_send_raw,
             schema=SERVICE_SEND_RAW_SCHEMA,
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_SET_SEGMENT_COLORS):
+
+        async def handle_set_segment_colors(call: ServiceCall) -> None:
+            """Paint the segments of MeRGBW strips with static colours."""
+            ent_reg = er.async_get(hass)
+            colors = fill_segment_colors(list(call.data["colors"]))
+            for entity_id in call.data[ATTR_ENTITY_ID]:
+                entity_entry = ent_reg.async_get(entity_id)
+                entry_id = entity_entry.config_entry_id if entity_entry else None
+                device = hass.data.get(DOMAIN, {}).get(entry_id)
+                if not isinstance(device, MeRGBWDevice):
+                    raise ServiceValidationError(
+                        f"{entity_id} is not a MeRGBW strip"
+                    )
+                light = get_light(hass, entry_id)
+                if light is not None:
+                    connected = await light.async_ensure_connected()
+                else:
+                    connected = device.is_connected or await device.connect()
+                if not connected:
+                    raise ServiceValidationError(
+                        f"Could not connect to {entity_id}"
+                    )
+                if not await device.set_part_colors(colors):
+                    raise ServiceValidationError(
+                        f"{entity_id} did not accept the segment colours"
+                    )
+                if light is not None:
+                    light.async_notify_changed()
+                _LOGGER.debug("Set segment colours on %s", entity_id)
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_SET_SEGMENT_COLORS,
+            handle_set_segment_colors,
+            schema=SERVICE_SET_SEGMENT_COLORS_SCHEMA,
         )

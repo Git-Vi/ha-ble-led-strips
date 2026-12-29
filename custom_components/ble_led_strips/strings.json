@@ -48,12 +48,12 @@
           "model": "Controller model",
           "effects_class": "Effect set",
           "restore_off_after_reset": "Keep the strip OFF after a controller reset",
-          "restore_scene": "Re-apply the selected scene after a controller reset"
+          "restore_scene": "Re-apply the selected scene or segment pattern after a controller reset"
         },
         "data_description": {
           "delay": "How long the BLE connection stays open after the last command. 0 keeps it connected until Home Assistant restarts.",
           "restore_off_after_reset": "If the strip reconnects and reports ON while Home Assistant last knew it as OFF (for example after a power glitch rebooted the controller), send OFF immediately.",
-          "restore_scene": "If a scene is selected and the strip reconnects after the controller rebooted (for example after a power loss), send the scene and its speed again. Also restarts the scene animation after a Home Assistant restart."
+          "restore_scene": "If a scene or a static segment pattern is selected and the strip reconnects after the controller rebooted (for example after a power loss), send it again (the scene with its speed, or the segment colours). Also re-applies it after a Home Assistant restart."
         }
       }
     }
@@ -62,6 +62,9 @@
     "select": {
       "scene": {
         "name": "Scene"
+      },
+      "segment_pattern": {
+        "name": "Segment pattern"
       }
     },
     "number": {

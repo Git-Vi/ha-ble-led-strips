@@ -73,6 +73,18 @@ BIND_STATE_TIMEOUT: Final = 0x03
 # First value is the debounce after disconnect; subsequent values are retry backoff.
 RECONNECT_DELAYS: Final = (2.5, 5.0, 10.0, 30.0, 60.0)
 
+# Number of sub-LED segments addressed by CMD_SET_PART_COLOR (0x04): the vendor
+# app paints the strip as 20 fixed segments with one RGB colour each.
+SEGMENT_COUNT: Final = 20
+
+# Conservative ATT MTU used to split multi-frame commands (0x04) into writes.
+# The vendor app negotiates 247 and splits at MTU - 8; with the default 23 that
+# is 15 payload bytes (a 20 byte write).
+DEFAULT_MTU: Final = 23
+
+# Leading byte of the CMD_SET_PART_COLOR payload (captured from the vendor app).
+PART_COLOR_LEAD: Final = 0x01
+
 # hass.data[DOMAIN] key holding the per-entry MeRGBWLight instances so that the
 # scene select and speed number entities can share the light's connection.
 DATA_LIGHTS: Final = "_mergbw_lights"

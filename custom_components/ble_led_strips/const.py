@@ -39,3 +39,4 @@ PROTOCOL_NAMES: Final = {
 SERVICE_SET_RANDOM_COLOR: Final = "set_random_color"
 SERVICE_SET_RGB_COLOR: Final = "set_rgb_color"
 SERVICE_SEND_RAW: Final = "send_raw"
+SERVICE_SET_SEGMENT_COLORS: Final = "set_segment_colors"

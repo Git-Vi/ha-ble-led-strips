@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.0 (2026-12-30)
+
+### Added
+- MeRGBW static per-segment colours: command `0x04` (`SET_PART_COLOR`) paints the
+  strip as 20 fixed segments (roughly 20-25 cm each) with one RGB colour per
+  segment. The payload is `0x01` + 20 RGB triples, sent as a multi-frame command
+  (chunks of MTU-8 bytes, sequence numbers 1..n-1 and `0xFF` on the last chunk,
+  end-around-carry checksum).
+- New `select` entity **Segment pattern** with the presets *Rainbow* (hue sweep),
+  *RGB* and *Seven colors*, plus *Solid color* to leave segment mode.
+- New service `ble_led_strips.set_segment_colors` to paint custom colours
+  (`["#ff0000", "#00ff00", ...]` or `[r, g, b]` triples, up to 20); a shorter list
+  repeats cyclically across the segments.
+- `restore_scene` also re-applies the selected segment pattern after a controller
+  reset or a Home Assistant restart; the light reports `segment_pattern` in its
+  attributes.
+
+### Changed
+- Choosing a scene, a segment pattern or a plain colour leaves the other mode:
+  the controller keeps only one of scene / segment colours / solid colour.
+
 ## 1.1.0 (2026-12-30)
 
 ### Added

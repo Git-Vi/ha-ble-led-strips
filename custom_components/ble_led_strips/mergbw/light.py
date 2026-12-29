@@ -154,10 +154,11 @@ class MeRGBWLight(RestoreEntity, LightEntity):
         return await self._ensure_connected()
 
     async def async_reapply_scene(self) -> None:
-        """Re-sync the strip and re-apply the remembered scene if enabled."""
+        """Re-sync the strip and re-apply the remembered scene or pattern."""
         if not self._entry.options.get(CONF_RESTORE_SCENE, False):
             return
-        if self._device.state.scene is None:
+        state = self._device.state
+        if state.scene is None and state.segment_colors is None:
             return
         await self._ensure_connected(resync=True)
 
@@ -270,6 +271,20 @@ class MeRGBWLight(RestoreEntity, LightEntity):
                     await self._device.set_power(False)
                 elif (
                     self._entry.options.get(CONF_RESTORE_SCENE, False)
+                    and self._device.state.power
+                    and self._device.state.segment_colors is not None
+                ):
+                    _LOGGER.info(
+                        "Re-applying segment pattern (%s) to strip %s after reconnect",
+                        self._device.state.segment_preset or "custom",
+                        self._device.address,
+                    )
+                    await self._device.set_part_colors(
+                        self._device.state.segment_colors,
+                        self._device.state.segment_preset,
+                    )
+                elif (
+                    self._entry.options.get(CONF_RESTORE_SCENE, False)
                     and self._device.state.scene is not None
                     and self._device.state.power
                 ):
@@ -316,12 +331,17 @@ class MeRGBWLight(RestoreEntity, LightEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return extra state attributes."""
-        scene = self._device.state.scene
+        state = self._device.state
+        scene = state.scene
+        segment_pattern = None
+        if state.segment_colors is not None:
+            segment_pattern = state.segment_preset or "custom"
         return {
             "device_type": self._device_type,
             "device_type_name": self._device_type_name,
             "scene": SCENE_NAMES.get(scene, str(scene)) if scene is not None else None,
-            "scene_speed": self._device.state.speed,
+            "scene_speed": state.speed,
+            "segment_pattern": segment_pattern,
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:

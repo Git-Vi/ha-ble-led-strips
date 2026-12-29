@@ -27,10 +27,15 @@ New families are added as another driver subpackage, not as another integration.
   the controller (plus *Solid color* to leave scene mode) and a **Scene speed** `number`
   (0-100 %). Scene commands are `0x06` (index) and `0x0F` (speed); picking *Solid color*
   re-sends the current colour, which leaves scene mode.
+- **Static multi-colour patterns (MeRGBW)** - a **Segment pattern** `select` that paints
+  the strip as 20 fixed segments (roughly 20-25 cm each) with one static colour per
+  segment: presets *Rainbow*, *RGB*, *Seven colors* (command `0x04`, multi-frame) or
+  custom colours through `ble_led_strips.set_segment_colors`.
 - **Extra entities for ELK-BLEDOM** - effect speed, microphone settings and motor
   (gobo) controls, exposed as `number`, `select` and `switch` entities.
 - **Services** - `ble_led_strips.set_random_color`, `ble_led_strips.set_rgb_color`,
-  and `ble_led_strips.send_raw` (ELK-BLEDOM raw command bytes, for protocol features
+  `ble_led_strips.set_segment_colors` (MeRGBW static per-segment colours) and
+  `ble_led_strips.send_raw` (ELK-BLEDOM raw command bytes, for protocol features
   the integration does not model yet).
 - **Options** - per-entry settings: MeRGBW: `restore_off_after_reset`;
   ELK-BLEDOM: `reset`, `delay` (disconnect delay), `model` and `effects_class`.
@@ -92,6 +97,20 @@ data:
   g: 64
   b: 0
   brightness: 200
+```
+
+```yaml
+service: ble_led_strips.set_segment_colors   # MeRGBW only
+target:
+  entity_id: light.led_strip
+data:
+  colors:
+    - "#ff0000"
+    - "#ffff00"
+    - "#00ff00"
+    - "#00ffff"
+    - "#0000ff"
+    - "#ff00ff"
 ```
 
 ```yaml
