@@ -202,6 +202,7 @@ class MeRGBWDevice:
         self._state = DeviceState(device_type=device_type)
         self._response_event = asyncio.Event()
         self._last_response: bytes = b""
+        self._expected_command: int | None = None
         self._lock = asyncio.Lock()
         self._disconnect_callbacks: list[Callable[[], None]] = []
         self._available_callbacks: list[Callable[[], None]] = []
@@ -253,6 +254,18 @@ class MeRGBWDevice:
         if len(data) >= 2:
             _LOGGER.debug("  Header: 0x%02x, Command: 0x%02x", data[0], data[1])
         if validate_response(data):
+            # Only accept a notification that answers the command we are
+            # currently waiting for. A late acknowledgment of the previous
+            # command (e.g. the 0x01 ack arriving after SYNC_STATUS was sent)
+            # must not be mistaken for the response to the current command.
+            expected = self._expected_command
+            if expected is not None and len(data) >= 2 and data[1] != expected:
+                _LOGGER.debug(
+                    "Ignoring notification for command 0x%02x while waiting for 0x%02x",
+                    data[1],
+                    expected,
+                )
+                return
             self._last_response = data
             self._response_event.set()
         else:
@@ -305,11 +318,14 @@ class MeRGBWDevice:
             _LOGGER.debug("Sending command 0x%02x to %s: %s", command, WRITE_CHAR_UUID, packet.hex())
 
             self._response_event.clear()
+            self._last_response = b""
+            self._expected_command = command if wait_response else None
             try:
                 # Use write without response - some devices don't support write-with-response
                 await self._client.write_gatt_char(WRITE_CHAR_UUID, packet, response=False)
                 _LOGGER.debug("Write completed for command 0x%02x", command)
             except Exception as e:
+                self._expected_command = None
                 _LOGGER.error("Failed to write command 0x%02x: %s", command, e)
                 return None
 
@@ -320,6 +336,8 @@ class MeRGBWDevice:
                 except asyncio.TimeoutError:
                     _LOGGER.warning("Timeout waiting for response to command 0x%02x", command)
                     return None
+                finally:
+                    self._expected_command = None
 
             # Small delay between commands per protocol spec
             await asyncio.sleep(0.1)

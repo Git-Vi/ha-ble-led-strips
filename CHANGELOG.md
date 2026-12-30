@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.2 (2026-12-30)
+
+### Fixed
+- MeRGBW: notifications are now matched against the command that is being waited
+  for. A late acknowledgment of the previous command (for example the `0x01` ack
+  arriving right after `SYNC_STATUS` was sent) is ignored instead of being
+  returned as the response to the current command. Previously this could make the
+  status verification read stale bytes and report the strip as OFF while it was
+  still on.
+
 ## 1.2.1 (2026-12-30)
 
 ### Fixed
