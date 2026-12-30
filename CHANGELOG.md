@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0 (2026-12-30)
+
+### Added
+- MeRGBW microphone (music) mode: command `0x07` selects one of the six
+  microphone-reactive effects of the controller (indices 1-6) and command `0x08`
+  sets the microphone sensitivity (60-100).
+- New `select` entity **Music scene** with *Off* plus *Spectrum1*, *Spectrum2*,
+  *Spectrum3*, *Flowing*, *Rolling*, *Rhythm*. *Off* sends the current colour
+  (`0x03`), which makes the controller leave music mode.
+- New `number` entity **Microphone sensitivity** (60-100, step 1).
+- `SYNC_STATUS` now also parses the microphone sensitivity (byte 17) and the
+  controller's power schedule (bytes 7-14); both are shown in diagnostics and
+  the light exposes `music_scene` / `mic_sensitivity` as state attributes.
+- `restore_scene` re-applies a selected music scene after a dropped link, like it
+  already does for dynamic scenes and static segment patterns.
+
 ## 1.2.2 (2026-12-30)
 
 ### Fixed

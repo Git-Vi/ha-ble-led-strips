@@ -65,11 +65,17 @@
       },
       "segment_pattern": {
         "name": "Segment pattern"
+      },
+      "music_scene": {
+        "name": "Music scene"
       }
     },
     "number": {
       "scene_speed": {
         "name": "Scene speed"
+      },
+      "mic_sensitivity": {
+        "name": "Microphone sensitivity"
       }
     }
   },

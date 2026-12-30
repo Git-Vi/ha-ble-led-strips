@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from dataclasses import asdict
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
@@ -52,6 +54,9 @@ async def async_get_config_entry_diagnostics(
             "led_count": state.led_count,
             "scene": state.scene,
             "scene_speed": state.speed,
+            "mic_scene": state.mic_scene,
+            "mic_sensitivity": state.mic_sensitivity,
+            "schedule": asdict(state.schedule),
         }
     elif isinstance(instance, BLEDOMInstance):
         diagnostics["runtime"] = {

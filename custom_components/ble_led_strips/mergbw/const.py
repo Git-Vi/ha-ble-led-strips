@@ -85,6 +85,13 @@ DEFAULT_MTU: Final = 23
 # Leading byte of the CMD_SET_PART_COLOR payload (captured from the vendor app).
 PART_COLOR_LEAD: Final = 0x01
 
+# Microphone (music) mode: CMD_SET_MUSIC_MODE (0x07) takes a 1-byte scene index
+# 1-6, CMD_SET_MUSIC_SENS (0x08) a 1-byte sensitivity in the range 60-100.
+MIC_SENSITIVITY_MIN: Final = 60
+MIC_SENSITIVITY_MAX: Final = 100
+# Value reported by a TG201A controller before anything was changed.
+MIC_SENSITIVITY_DEFAULT: Final = 90
+
 # hass.data[DOMAIN] key holding the per-entry MeRGBWLight instances so that the
 # scene select and speed number entities can share the light's connection.
 DATA_LIGHTS: Final = "_mergbw_lights"

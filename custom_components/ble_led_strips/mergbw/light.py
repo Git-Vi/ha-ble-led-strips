@@ -30,6 +30,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from ..const import CONF_RESTORE_OFF_AFTER_RESET, CONF_RESTORE_SCENE
 from .const import DATA_LIGHTS, DOMAIN, DEVICE_TYPE_NAMES, RECONNECT_DELAYS
 from .protocol import MeRGBWDevice
+from .music import MUSIC_SCENE_NAMES
 from .scenes import SCENE_NAMES
 
 _LOGGER = logging.getLogger(__name__)
@@ -313,6 +314,20 @@ class MeRGBWLight(RestoreEntity, LightEntity):
                         self._device.address,
                     )
                     await self._device.set_scene(scene, self._device.state.speed)
+                elif (
+                    self._resync_after_disconnect
+                    and previous_power
+                    and self._device.state.power
+                    and self._entry.options.get(CONF_RESTORE_SCENE, False)
+                    and self._device.state.mic_scene is not None
+                ):
+                    music_scene = self._device.state.mic_scene
+                    _LOGGER.info(
+                        "Re-applying music scene %s to strip %s after reconnect",
+                        MUSIC_SCENE_NAMES.get(music_scene, music_scene),
+                        self._device.address,
+                    )
+                    await self._device.set_music_scene(music_scene)
                 # The link-drop marker is consumed by the first successful sync:
                 # an ordinary connect or a failed sync keeps it only if it was
                 # set by a disconnect.
@@ -363,6 +378,12 @@ class MeRGBWLight(RestoreEntity, LightEntity):
             "scene": SCENE_NAMES.get(scene, str(scene)) if scene is not None else None,
             "scene_speed": state.speed,
             "segment_pattern": segment_pattern,
+            "music_scene": (
+                MUSIC_SCENE_NAMES.get(state.mic_scene, str(state.mic_scene))
+                if state.mic_scene is not None
+                else None
+            ),
+            "mic_sensitivity": state.mic_sensitivity,
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import colorsys
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from bleak import BleakClient
@@ -25,6 +25,11 @@ from .const import (
     CMD_CHECK_BIND_STATE,
     CMD_SET_MODE,
     CMD_SET_MODE_SPEED,
+    CMD_SET_MUSIC_MODE,
+    CMD_SET_MUSIC_SENS,
+    MIC_SENSITIVITY_MIN,
+    MIC_SENSITIVITY_MAX,
+    MIC_SENSITIVITY_DEFAULT,
     TWO_BYTE_BRIGHTNESS_TYPES,
     BINDING_REQUIRED_TYPES,
     BIND_STATE_BOUND,
@@ -60,6 +65,18 @@ def scene_speed_payload(speed: int) -> bytes:
     """
     speed = max(0, min(100, int(speed)))
     return bytes([100 - speed])
+
+
+def music_scene_payload(scene_id: int) -> bytes:
+    """Payload of CMD_SET_MUSIC_MODE (0x07): 1-byte music scene index (1-6)."""
+    scene_id = max(1, min(6, int(scene_id)))
+    return bytes([scene_id])
+
+
+def music_sensitivity_payload(sensitivity: int) -> bytes:
+    """Payload of CMD_SET_MUSIC_SENS (0x08): 1-byte sensitivity, clamped 60-100."""
+    sensitivity = max(MIC_SENSITIVITY_MIN, min(MIC_SENSITIVITY_MAX, int(sensitivity)))
+    return bytes([sensitivity])
 
 
 def calculate_checksum_folded(data: bytes) -> int:
@@ -173,6 +190,20 @@ def rgb_to_hsv_payload(r: int, g: int, b: int) -> bytes:
 
 
 @dataclass
+class DeviceSchedule:
+    """Power schedule stored in the controller (reported by SYNC_STATUS)."""
+
+    power_on: bool = False
+    on_hour: int = 0
+    on_minute: int = 0
+    on_days: int = 0
+    power_off: bool = False
+    off_hour: int = 0
+    off_minute: int = 0
+    off_days: int = 0
+
+
+@dataclass
 class DeviceState:
     """Current state of a MeRGBW device."""
     power: bool = False
@@ -191,6 +222,12 @@ class DeviceState:
     segment_colors: list[tuple[int, int, int]] | None = None
     # Name of the selected segment preset; None with segment_colors set = custom.
     segment_preset: str | None = None
+    # Active microphone (music) scene index (CMD_SET_MUSIC_MODE); None = off.
+    mic_scene: int | None = None
+    # Microphone sensitivity, 60-100 (reported by SYNC_STATUS).
+    mic_sensitivity: int = MIC_SENSITIVITY_DEFAULT
+    # Power schedule stored in the controller (bytes 7-14 of SYNC_STATUS).
+    schedule: DeviceSchedule = field(default_factory=DeviceSchedule)
 
 
 class MeRGBWDevice:
@@ -396,8 +433,32 @@ class MeRGBWDevice:
             self._state.led_count = led_count
             _LOGGER.info("Device reports LED/segment count: %d", led_count)
 
-        _LOGGER.debug("Synced state: power=%s, brightness=%d, led_count=%d",
-                     self._state.power, self._state.brightness, self._state.led_count)
+        # Parse the power schedule (bytes 7-14)
+        if len(response) >= 15:
+            self._state.schedule = DeviceSchedule(
+                power_on=bool(response[7]),
+                on_hour=response[8],
+                on_minute=response[9],
+                on_days=response[10],
+                power_off=bool(response[11]),
+                off_hour=response[12],
+                off_minute=response[13],
+                off_days=response[14],
+            )
+
+        # Parse microphone sensitivity (byte 17, range 60-100)
+        if len(response) >= 18:
+            self._state.mic_sensitivity = max(
+                MIC_SENSITIVITY_MIN, min(MIC_SENSITIVITY_MAX, response[17])
+            )
+
+        _LOGGER.debug(
+            "Synced state: power=%s, brightness=%d, led_count=%d, mic_sensitivity=%d",
+            self._state.power,
+            self._state.brightness,
+            self._state.led_count,
+            self._state.mic_sensitivity,
+        )
         return True
 
     async def set_power(self, on: bool) -> bool:
@@ -439,11 +500,12 @@ class MeRGBWDevice:
             self._state.red = r
             self._state.green = g
             self._state.blue = b
-            # A colour frame leaves scene and segment mode: the controller
-            # switches back to one static colour for the whole strip.
+            # A colour frame leaves scene, segment and music mode: the
+            # controller switches back to one static colour for the whole strip.
             self._state.scene = None
             self._state.segment_colors = None
             self._state.segment_preset = None
+            self._state.mic_scene = None
             return True
         return False
 
@@ -485,6 +547,7 @@ class MeRGBWDevice:
         self._state.scene = scene_id
         self._state.segment_colors = None
         self._state.segment_preset = None
+        self._state.mic_scene = None
         await asyncio.sleep(0.1)
         return await self.set_scene_speed(target_speed)
 
@@ -560,6 +623,39 @@ class MeRGBWDevice:
         ]
         self._state.segment_preset = preset
         self._state.scene = None
+        self._state.mic_scene = None
+        return True
+
+    async def set_music_scene(self, scene_id: int) -> bool:
+        """Select a microphone (music) scene (CMD_SET_MUSIC_MODE, index 1-6).
+
+        The controller ignores the scene speed in this mode, so no ``0x0F``
+        frame is sent.  A music scene replaces any dynamic scene or static
+        segment pattern.
+        """
+        result = await self._send_command(
+            CMD_SET_MUSIC_MODE, music_scene_payload(scene_id), wait_response=False
+        )
+        if result is None:
+            return False
+        self._state.mic_scene = max(1, min(6, int(scene_id)))
+        self._state.scene = None
+        self._state.segment_colors = None
+        self._state.segment_preset = None
+        return True
+
+    async def set_music_sensitivity(self, sensitivity: int) -> bool:
+        """Set the microphone sensitivity (CMD_SET_MUSIC_SENS, 60-100)."""
+        result = await self._send_command(
+            CMD_SET_MUSIC_SENS,
+            music_sensitivity_payload(sensitivity),
+            wait_response=False,
+        )
+        if result is None:
+            return False
+        self._state.mic_sensitivity = max(
+            MIC_SENSITIVITY_MIN, min(MIC_SENSITIVITY_MAX, int(sensitivity))
+        )
         return True
 
     async def turn_on(self, brightness: int | None = None, rgb: tuple[int, int, int] | None = None) -> bool:

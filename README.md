@@ -31,6 +31,10 @@ New families are added as another driver subpackage, not as another integration.
   the strip as 20 fixed segments (roughly 20-25 cm each) with one static colour per
   segment: presets *Rainbow*, *RGB*, *Seven colors* (command `0x04`, multi-frame) or
   custom colours through `ble_led_strips.set_segment_colors`.
+- **Microphone mode (MeRGBW)** - a **Music scene** `select` with the six
+  microphone-reactive effects of the controller (*Spectrum1*, *Spectrum2*,
+  *Spectrum3*, *Flowing*, *Rolling*, *Rhythm*; command `0x07`, plus *Off* to return to
+  the static colour) and a **Microphone sensitivity** `number` (60-100, command `0x08`).
 - **Extra entities for ELK-BLEDOM** - effect speed, microphone settings and motor
   (gobo) controls, exposed as `number`, `select` and `switch` entities.
 - **Services** - `ble_led_strips.set_random_color`, `ble_led_strips.set_rgb_color`,

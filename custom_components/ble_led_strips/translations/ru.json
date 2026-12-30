@@ -65,11 +65,17 @@
       },
       "segment_pattern": {
         "name": "Узор по сегментам"
+      },
+      "music_scene": {
+        "name": "Музыкальная сцена"
       }
     },
     "number": {
       "scene_speed": {
         "name": "Скорость сцены"
+      },
+      "mic_sensitivity": {
+        "name": "Чувствительность микрофона"
       }
     }
   },
