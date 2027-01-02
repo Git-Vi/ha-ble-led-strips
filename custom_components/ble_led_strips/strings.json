@@ -85,6 +85,9 @@
     },
     "command_failed": {
       "message": "{name} did not accept the command. Try again."
+    },
+    "power_not_applied": {
+      "message": "{name} ignored the power command: the controller still reports the previous state. Try again."
     }
   }
 }

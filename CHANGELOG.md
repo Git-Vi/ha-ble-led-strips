@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 (2027-01-01)
+
+### Added
+- ELK-BLEDOM family: power commands are verified. After a turn-off the driver
+  asks the controller for its real state (query `7e 00 01 fa ...`), repeats the
+  OFF frame when the controller still reports "on" (up to 3 attempts) and raises
+  a translated `HomeAssistantError` (`power_not_applied`) instead of showing a
+  false "off" when every attempt is ignored. Models without a query command, or
+  whose notifications cannot be read (`ELK-BLEDOB`), keep the optimistic state.
+- Notifications are now also enabled on MELK/LEDBLE devices; they were skipped
+  before, which made the status answer unreadable.
+
+### Fixed
+- No duplicate ON after a model handshake: the post-handshake "restore power"
+  frame (`restore_power_after_handshake`) is skipped when a power command is
+  already queued, so turning a strip off no longer sends ON first.
+
 ## 1.3.0 (2026-12-30)
 
 ### Added

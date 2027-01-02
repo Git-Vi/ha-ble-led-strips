@@ -4,7 +4,7 @@ import traceback
 import logging
 from typing import Any, TypeVar, cast, Tuple, Optional, Dict, List
 from collections.abc import Callable
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 
 from bleak.backends.device import BLEDevice
 from bleak.backends.service import BleakGATTServiceCollection
@@ -19,6 +19,7 @@ from homeassistant.components.bluetooth import async_discovered_service_info, as
 from home_assistant_bluetooth import BluetoothServiceInfo
 
 from .model import Model
+from ..const import DOMAIN
 
 LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +39,14 @@ ELK_BLEDOB_COMMAND_SETTLE_TIME = 0.1
 # off, and an effect followed at once by its speed keeps the old color (#157).
 # The same writes 250-500 ms apart are all applied.
 ELK_BLEDDM_COMMAND_SETTLE_TIME = 0.3
+# A power command is written without a GATT response, so a dropped frame looks
+# exactly like a successful one.  Models that define a "query" command answer
+# 7e 00 01 fa ... with a 0x01 status frame (byte 3: 0x23 = on, 0x24 = off).
+# The state is read back and the command repeated while the controller still
+# reports the old state.
+POWER_QUERY_TIMEOUT = 1.0
+POWER_VERIFY_ATTEMPTS = 3
+POWER_VERIFY_DELAY = 0.4
 WrapFuncType = TypeVar("WrapFuncType", bound=Callable[..., Any])
 
 def retry_bluetooth_connection_error(func: WrapFuncType) -> WrapFuncType:
@@ -191,6 +200,13 @@ class BLEDOMInstance:
         self._color_temp = None
         self._read_uuid = None
         self._write_uuid = None
+        # Notifications on the read characteristic are used to read the status
+        # answer back (see query_state); without them nothing can be verified.
+        self._notifications_enabled = False
+        self._status_event: asyncio.Event = asyncio.Event()
+        # Counter of queued power commands: while > 0 the post-handshake
+        # "restore power" frame would only duplicate the pending command.
+        self._pending_power_writes = 0
         
         # New: Brightness mode configuration
         self._brightness_mode = "auto"  # auto, rgb, native
@@ -630,11 +646,29 @@ class BLEDOMInstance:
         """
         previous = self._is_on
         self._is_on = is_on
+        # The command written here already carries the wanted power state, so
+        # the post-handshake "restore power" frame must not be sent on top of
+        # it (it turned the strip on right before a turn-off).
+        self._pending_power_writes += 1
         try:
             await self._write(cmd)
         except BaseException:
             self._is_on = previous
             raise
+        finally:
+            self._pending_power_writes -= 1
+
+    def _restore_power_allowed(self, restore_power_after_handshake: bool) -> bool:
+        """Whether the post-handshake ON frame is needed.
+
+        Classic MELK handshakes (7e 04 04) switch the strip off and some models
+        ask for power to be restored.  That frame is only needed when no power
+        command is queued: otherwise it duplicates it (and lights the strip
+        briefly before a pending turn-off).
+        """
+        if not (self._is_on and restore_power_after_handshake):
+            return False
+        return self._pending_power_writes == 0
 
     @retry_bluetooth_connection_error
     async def turn_on(self) -> None:
@@ -645,6 +679,7 @@ class BLEDOMInstance:
     async def turn_off(self) -> None:
         cmd = self._model.get_turn_off_cmd(self._model_name)
         await self._write_power(cmd, False)
+        await self._verify_power(False)
 
     @retry_bluetooth_connection_error
     async def set_scheduler_on(self, days: int, hours: int, minutes: int, enabled: bool) -> None:
@@ -681,19 +716,102 @@ class BLEDOMInstance:
         cmd = self._model.get_custom_time_cmd(self._model_name, hour, minute, second, day_of_week)
         await self._write(cmd)
 
-    async def query_state(self) -> None:
-        """Query device state using model-specific command."""
-        if not self._client or not self._client.is_connected:
-            return
-        
+    @property
+    def can_verify_power(self) -> bool:
+        """Whether the controller answers status queries at all.
+
+        ELK-BLEDOB sends brightness traffic as command 0x01 too, so its
+        notifications cannot be told apart from a status answer; those models
+        keep the optimistic state.
+        """
+        if self._model_name == "ELK-BLEDOB":
+            return False
+        if not self._notifications_enabled:
+            return False
+        return bool(self._model.get_query_cmd(self._model_name))
+
+    async def query_state(self) -> bool | None:
+        """Ask the controller for its real power state.
+
+        Returns True/False when the controller answered with a 0x01 status
+        frame (byte 3: 0x23 = on, 0x24 = off) and None when the model has no
+        query command, notifications are off or no answer arrived in time.
+        """
+        if not (self._client and self._client.is_connected):
+            return None
+        if not self.can_verify_power:
+            return None
         query_cmd = self._model.get_query_cmd(self._model_name)
-        if query_cmd:
-            try:
-                LOGGER.debug("%s: Querying state with model command", self.name)
-                await self._write_while_connected(query_cmd)
-                await asyncio.sleep(0.2)
-            except Exception as e:
-                LOGGER.debug("%s: Query command failed: %s", self.name, e)
+        if not query_cmd:
+            return None
+        self._status_event.clear()
+        try:
+            LOGGER.debug("%s: Querying state with model command", self.name)
+            await self._write_while_connected(query_cmd)
+            await asyncio.wait_for(
+                self._status_event.wait(), timeout=POWER_QUERY_TIMEOUT
+            )
+        except asyncio.TimeoutError:
+            LOGGER.debug(
+                "%s: No status answer within %ss; power state not verified",
+                self.name,
+                POWER_QUERY_TIMEOUT,
+            )
+            return None
+        except Exception as err:  # noqa: BLE001 - verification must never raise
+            LOGGER.debug("%s: State query failed: %s", self.name, err)
+            return None
+        return self._is_on
+
+    async def _verify_power(self, expected: bool) -> None:
+        """Read the power state back and repeat the command when it was ignored.
+
+        Commands are written without a GATT response, so a dropped frame used
+        to leave Home Assistant showing "off" while the strip was still lit.
+        When the controller keeps reporting the old state the command is sent
+        again; if it still does not react a HomeAssistantError is raised so the
+        UI shows the failure instead of a wrong state.
+        """
+        if not self.can_verify_power:
+            return
+        for attempt in range(1, POWER_VERIFY_ATTEMPTS + 1):
+            actual = await self.query_state()
+            if actual is None:
+                # No answer: verification is not possible for this controller,
+                # keep the optimistic state instead of failing a command that
+                # in all likelihood worked.
+                return
+            if actual is expected:
+                LOGGER.debug(
+                    "%s: Power state verified: %s",
+                    self.name,
+                    "on" if expected else "off",
+                )
+                return
+            if attempt >= POWER_VERIFY_ATTEMPTS:
+                break
+            LOGGER.warning(
+                "%s: Controller still reports %s after the power command "
+                "(attempt %d/%d); sending it again",
+                self.name,
+                "on" if actual else "off",
+                attempt,
+                POWER_VERIFY_ATTEMPTS,
+            )
+            await asyncio.sleep(POWER_VERIFY_DELAY)
+            cmd = (
+                self._model.get_turn_on_cmd(self._model_name)
+                if expected
+                else self._model.get_turn_off_cmd(self._model_name)
+            )
+            await self._write_while_connected(cmd)
+        # The controller ignored every attempt: report the real state.
+        self._is_on = not expected
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="power_not_applied",
+            translation_placeholders={"name": self.name},
+        )
 
     @retry_bluetooth_connection_error
     async def update(self) -> None:
@@ -882,8 +1000,9 @@ class BLEDOMInstance:
             self._reset_disconnect_timer()
 
             # Some handshakes (classic MELK 7e 04 04) switch the strip off.
-            # Restore power only when models.json sets restore_power_after_handshake.
-            if self._is_on and restore_power_after_handshake:
+            # Restore power only when models.json sets restore_power_after_handshake
+            # and no power command is queued anyway (it would duplicate it).
+            if self._restore_power_allowed(restore_power_after_handshake):
                 LOGGER.debug(
                     "%s: Restoring power after handshake; RSSI: %s",
                     self.name,
@@ -893,15 +1012,17 @@ class BLEDOMInstance:
                     self._model.get_turn_on_cmd(self._model_name)
                 )
 
-            # Enable notifications (simple method, no manual CCCD)
+            # Enable notifications (simple method, no manual CCCD).  They are
+            # also needed to read the status answer of a query command.
+            self._notifications_enabled = False
             try:
-                if not self._device.name.lower().startswith("melk") and not self._device.name.lower().startswith("ledble"):
-                    if self._read_uuid is not None and isinstance(self._read_uuid, str) and self._read_uuid.lower() != "none":
-                        LOGGER.debug("%s: Enabling notifications; RSSI: %s", self.name, self.rssi)
-                        await client.start_notify(self._read_uuid, self._notification_handler)
-                        LOGGER.info("%s: Notifications enabled", self.name)
-                    else:
-                        LOGGER.warning("%s: Read UUID not resolved (value: %s), skipping notifications", self.name, self._read_uuid)
+                if self._read_uuid is not None and isinstance(self._read_uuid, str) and self._read_uuid.lower() != "none":
+                    LOGGER.debug("%s: Enabling notifications; RSSI: %s", self.name, self.rssi)
+                    await client.start_notify(self._read_uuid, self._notification_handler)
+                    self._notifications_enabled = True
+                    LOGGER.info("%s: Notifications enabled", self.name)
+                else:
+                    LOGGER.warning("%s: Read UUID not resolved (value: %s), skipping notifications", self.name, self._read_uuid)
             except Exception as e:
                 LOGGER.warning("%s: Notifications could not be enabled: %s", self.name, e)
 
@@ -943,6 +1064,12 @@ class BLEDOMInstance:
                 elif power_state in [0x24, 0x00]:
                     self._is_on = False
                     LOGGER.debug("%s: Parsed power state: OFF", self.name)
+
+                # 0x23/0x24 are the documented answers to the status query
+                # (7e 00 01 fa ...); other values are command traffic and must
+                # not be mistaken for a query answer.
+                if power_state in [0x23, 0x24]:
+                    self._status_event.set()
 
                 r, g, b = data[4], data[5], data[6]
                 if r != 0xff or g != 0xff or b != 0xff:
@@ -1075,8 +1202,9 @@ class BLEDOMInstance:
             self._read_uuid = None
             if client and client.is_connected:
                 try:
-                    if read_char and not self._device.name.lower().startswith("melk") and not self._device.name.lower().startswith("ledble"):
+                    if read_char and self._notifications_enabled:
                         await client.stop_notify(read_char)
                     await client.disconnect()
                 except Exception as e:
                     LOGGER.error("Error during disconnection: %s", e)
+            self._notifications_enabled = False

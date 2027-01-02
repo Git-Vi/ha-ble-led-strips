@@ -142,11 +142,17 @@ data:
   the strip is off.
 - **MeRGBW errors surface in the UI**: when the strip cannot be reached, `turn_on` and
   `turn_off` raise a translated error instead of silently doing nothing.
-- **ELK-BLEDOM**: the protocol family has no reliable state-read command (a known
-  limitation of the vendor protocol), so its state is optimistic and restored across
-  restarts. If the controller resets to its power-on default while HA is idle, HA
-  keeps its last known state until the next command. Closing this gap is a roadmap
-  item.
+- **ELK-BLEDOM**: the vendor protocol has no guaranteed state-read command, so the
+  state stays optimistic and is restored across restarts. Models that declare a
+  `query` command (for example `MELK-OF10`, `MELK`, `ELK-BTC`) are verified after
+  every `turn_off`: the integration sends `7e 00 01 fa ...`, reads the `0x01`
+  status answer (byte 3: `0x23` = on, `0x24` = off) and repeats the OFF frame up
+  to 3 times while the controller still reports "on". If it never reacts, the
+  service raises `power_not_applied` and HA keeps showing ON. Models without a
+  query command, and `ELK-BLEDOB` (its brightness traffic also uses command
+  `0x01`), keep the optimistic state; when no answer arrives the command is not
+  failed. If the controller resets to its power-on default while HA is idle, HA
+  still keeps its last known state until the next command.
 - Both protocols refresh the `BLEDevice` reference from new advertisements so
   reconnects survive address rotation and advertisement cache expiry.
 

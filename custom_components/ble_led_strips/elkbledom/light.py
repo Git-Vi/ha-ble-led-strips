@@ -9,6 +9,7 @@ from .elkbledom import BLEDOMInstance
 from .const import DOMAIN, EFFECTS, EFFECTS_list, EFFECTS_MAP, EFFECTS_LIST_MAP, CONF_EFFECTS_CLASS
 
 from homeassistant.const import CONF_MAC, CONF_COLOR_TEMP
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
@@ -607,7 +608,13 @@ class BLEDOMLight(RestoreEntity, LightEntity):
                     transition, start_bri, 1, _apply_white
                 )
 
-        await self._instance.turn_off()
+        try:
+            await self._instance.turn_off()
+        except HomeAssistantError:
+            # The controller still reports the old state; publish it so the UI
+            # does not keep showing a power state the strip never reached.
+            self.async_write_ha_state()
+            raise
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
